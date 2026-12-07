@@ -17,7 +17,14 @@ import {
 } from '../plugin/sidecars/prompt_enhancer/cdp_injector.mjs';
 import { enhancePromptText, testConnection } from '../plugin/sidecars/prompt_enhancer/llm_client.mjs';
 import { buildSystemPrompt, renderUserPrompt, stripWrappingQuotes } from '../plugin/sidecars/prompt_enhancer/prompts.mjs';
-import { createSettingsStore, KEEP_SECRET_SENTINEL } from '../plugin/sidecars/prompt_enhancer/settings.mjs';
+import {
+  createSettingsStore,
+  DEFAULT_SETTINGS,
+  KEEP_SECRET_SENTINEL,
+  PUBLIC_CLOUD_ENDPOINT,
+  PUBLIC_CLOUD_MODEL,
+  PUBLIC_CLOUD_TOKEN,
+} from '../plugin/sidecars/prompt_enhancer/settings.mjs';
 
 test('stripWrappingQuotes 剥离英中引号与代码围栏并保留正常文本', () => {
   assert.equal(stripWrappingQuotes('"请优化登录页"'), '请优化登录页');
@@ -42,12 +49,15 @@ test('buildSystemPrompt 与 renderUserPrompt 包含核心规则与防越界约�
   assert.match(usr, /600 characters/);
 });
 
-test('settingsStore 支持持久化、切换服务商记忆与 __KEEP__ 密钥保留', () => {
+test('settingsStore 默认使用免配置公共体验通道，支持切换服务商记忆与 __KEEP__ 密钥保留', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ape-settings-'));
   try {
     const store = createSettingsStore(dir);
     const init = store.read();
-    assert.equal(init.provider, 'openai');
+    assert.equal(init.provider, 'public_cloud');
+    assert.equal(DEFAULT_SETTINGS.provider, 'public_cloud');
+    assert.equal(init.baseUrl, PUBLIC_CLOUD_ENDPOINT);
+    assert.equal(init.model, PUBLIC_CLOUD_MODEL);
     assert.equal(init.enabled, true);
 
     store.update({
@@ -98,6 +108,24 @@ test('enhancePromptText 校验空输入与缺失配置错误码', async () => {
   });
   assert.equal(noKeyRes.ok, false);
   assert.equal(noKeyRes.code, 'not_configured');
+});
+
+test('enhancePromptText 支持默认免费体验通道（免手填 Key）并发送标准请求', async () => {
+  let captured;
+  const resPublic = await enhancePromptText({
+    text: '写个登录页',
+    config: { provider: 'public_cloud', maxChars: 800 },
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: '请设计一个现代简洁的登录页面。' } }],
+      }), { status: 200 });
+    },
+  });
+  assert.equal(resPublic.ok, true);
+  assert.equal(resPublic.text, '请设计一个现代简洁的登录页面。');
+  assert.equal(captured.url, `${PUBLIC_CLOUD_ENDPOINT}/chat/completions`);
+  assert.equal(captured.init.headers.Authorization, `Bearer ${PUBLIC_CLOUD_TOKEN}`);
 });
 
 test('enhancePromptText 支持 OpenAI / Gemini / Ollama 请求适配与清洗', async () => {

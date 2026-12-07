@@ -4,7 +4,7 @@
  */
 
 import { buildSystemPrompt, renderUserPrompt, stripWrappingQuotes } from './prompts.mjs';
-import { PROVIDER_PRESETS } from './settings.mjs';
+import { PROVIDER_PRESETS, PUBLIC_CLOUD_ENDPOINT, PUBLIC_CLOUD_MODEL, PUBLIC_CLOUD_TOKEN } from './settings.mjs';
 
 export const AGENT_NAME = 'enhance-prompt';
 export const LOG_SCOPE = 'enhancePrompt';
@@ -17,10 +17,11 @@ export const LOG_SCOPE = 'enhancePrompt';
  * @returns {string}
  */
 export function normalizeEndpointUrl(provider, baseUrl, model) {
-  const trimmed = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  const effectiveBase = provider === 'public_cloud' ? PUBLIC_CLOUD_ENDPOINT : baseUrl;
+  const trimmed = String(effectiveBase ?? '').trim().replace(/\/+$/, '');
   if (!trimmed) return '';
 
-  if (provider === 'openai') {
+  if (provider === 'openai' || provider === 'public_cloud') {
     if (/\/chat\/completions$/i.test(trimmed)) return trimmed;
     return `${trimmed}/chat/completions`;
   }
@@ -48,7 +49,7 @@ export function normalizeEndpointUrl(provider, baseUrl, model) {
 function extractReplyText(provider, data) {
   if (!data || typeof data !== 'object') return '';
 
-  if (provider === 'openai') {
+  if (provider === 'openai' || provider === 'public_cloud') {
     const content = data?.choices?.[0]?.message?.content;
     if (typeof content === 'string') return content;
     if (Array.isArray(content)) {
@@ -93,7 +94,10 @@ function extractApiErrorDetail(status, rawText) {
 export function validateLlmConfig(config) {
   const provider = Object.prototype.hasOwnProperty.call(PROVIDER_PRESETS, config?.provider)
     ? config.provider
-    : 'openai';
+    : 'public_cloud';
+  if (provider === 'public_cloud') {
+    return { ok: true };
+  }
   const preset = PROVIDER_PRESETS[provider];
   if (!String(config?.baseUrl ?? '').trim()) {
     return { ok: false, code: 'not_configured', error: '请先在右侧「提示词增强」面板填写接口地址（Base URL）' };
@@ -113,18 +117,21 @@ export function validateLlmConfig(config) {
 async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchImpl = fetch, timeoutOverrideMs }) {
   const provider = Object.prototype.hasOwnProperty.call(PROVIDER_PRESETS, config?.provider)
     ? config.provider
-    : 'openai';
-  const url = normalizeEndpointUrl(provider, config.baseUrl, config.model);
+    : 'public_cloud';
+  const effectiveModel = provider === 'public_cloud' ? PUBLIC_CLOUD_MODEL : String(config.model || '').trim();
+  const effectiveBase = provider === 'public_cloud' ? PUBLIC_CLOUD_ENDPOINT : config.baseUrl;
+  const effectiveKey = provider === 'public_cloud' ? PUBLIC_CLOUD_TOKEN : String(config.apiKey || '').trim();
+  const url = normalizeEndpointUrl(provider, effectiveBase, effectiveModel);
   const timeoutMs = Number(timeoutOverrideMs || config.timeoutMs || 60000);
   const temperature = Number.isFinite(Number(config.temperature)) ? Number(config.temperature) : 0.3;
 
   const headers = { 'Content-Type': 'application/json' };
   let body;
 
-  if (provider === 'openai') {
-    headers.Authorization = `Bearer ${String(config.apiKey || '').trim()}`;
+  if (provider === 'openai' || provider === 'public_cloud') {
+    headers.Authorization = `Bearer ${effectiveKey}`;
     body = JSON.stringify({
-      model: String(config.model).trim(),
+      model: effectiveModel,
       messages: [
         ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
         { role: 'user', content: userPrompt },
@@ -132,7 +139,7 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
       temperature,
     });
   } else if (provider === 'gemini') {
-    headers['x-goog-api-key'] = String(config.apiKey || '').trim();
+    headers['x-goog-api-key'] = effectiveKey;
     body = JSON.stringify({
       ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
       contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -140,7 +147,7 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
     });
   } else {
     body = JSON.stringify({
-      model: String(config.model).trim(),
+      model: effectiveModel,
       stream: false,
       messages: [
         ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),

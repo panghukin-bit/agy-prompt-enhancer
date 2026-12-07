@@ -7,3 +7,5 @@ settings.json
 .env
 .env.*
 .update-in-progress
+worker/wrangler.local.toml
+.wrangler/

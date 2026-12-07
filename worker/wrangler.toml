@@ -1,0 +1,20 @@
+name = "agy-enhance-proxy"
+main = "src/index.mjs"
+compatibility_date = "2026-01-01"
+
+[vars]
+UPSTREAM_URL = "https://api.deepseek.com/v1/chat/completions"
+UPSTREAM_MODEL = "deepseek-chat"
+DAILY_LIMIT_PER_TOKEN = "50"
+PUBLIC_ACCESS_TOKEN = "agy-public-trial-v1"
+PUBLIC_DAILY_LIMIT_PER_IP = "50"
+PUBLIC_DAILY_GLOBAL_LIMIT = "500"
+MAX_INPUT_CHARS = "3500"
+MAX_OUTPUT_TOKENS = "1000"
+
+# 可选：若需要开启“每个访问码每日限流”，先运行：
+#   npx wrangler kv namespace create RATE_LIMIT_KV
+# 然后取消下面注释并填入返回的 id：
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "替换为你的_KV_NAMESPACE_ID"

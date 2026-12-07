@@ -293,7 +293,11 @@ export function createSidebarHtml() {
       <select id="provider"></select>
     </div>
 
-    <div class="field">
+    <div id="public-cloud-banner" class="hint" style="display:none;margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border-col);">
+      当前已启用内置<strong>免费体验通道</strong>（DeepSeek 驱动，单 IP 每日 50 次，开箱即用无需填写 API Key）。如需更高额度或指定模型，点击上方快捷标签即可随时切换为您自己的接口。
+    </div>
+
+    <div class="field" id="baseUrl-field">
       <label for="baseUrl">接口地址（Base URL）</label>
       <input id="baseUrl" type="text" placeholder="https://api.openai.com/v1" />
     </div>
@@ -307,7 +311,7 @@ export function createSidebarHtml() {
     </div>
 
     <div class="row-2">
-      <div class="field">
+      <div class="field" id="model-field">
         <label for="model">模型名称</label>
         <input id="model" type="text" placeholder="gpt-4o-mini" />
       </div>
@@ -409,12 +413,15 @@ export function createSidebarHtml() {
     enabledToggle: document.getElementById('enabled-toggle'),
     quickChips: document.getElementById('quick-chips'),
     provider: document.getElementById('provider'),
+    publicCloudBanner: document.getElementById('public-cloud-banner'),
+    baseUrlField: document.getElementById('baseUrl-field'),
     baseUrl: document.getElementById('baseUrl'),
     apiKeyField: document.getElementById('apiKey-field'),
     apiKey: document.getElementById('apiKey'),
     apiKeyHint: document.getElementById('apiKey-hint'),
     keyState: document.getElementById('key-state'),
     toggleKeyVis: document.getElementById('toggle-key-vis'),
+    modelField: document.getElementById('model-field'),
     model: document.getElementById('model'),
     maxChars: document.getElementById('maxChars'),
     timeoutSec: document.getElementById('timeoutSec'),
@@ -465,11 +472,20 @@ export function createSidebarHtml() {
     if (!stateCache) return;
     const preset = stateCache.presets[providerId];
     const prof = stateCache.settings.providerProfiles?.[providerId] || {};
+    const isManaged = Boolean(preset && preset.managed);
     els.baseUrl.value = prof.baseUrl || preset?.baseUrl || '';
     els.model.value = prof.model || preset?.model || '';
     keyDirty = false;
     els.apiKey.value = '';
-    if (preset && !preset.needsKey) {
+
+    els.publicCloudBanner.style.display = isManaged ? 'block' : 'none';
+    els.baseUrlField.style.display = isManaged ? 'none' : 'flex';
+    els.modelField.style.display = isManaged ? 'none' : 'flex';
+
+    if (isManaged) {
+      els.apiKeyField.style.display = 'none';
+      els.keyState.textContent = '免费体验通道已就绪';
+    } else if (preset && !preset.needsKey) {
       els.apiKeyField.style.display = 'none';
       els.keyState.textContent = '本地服务免密钥';
     } else {

@@ -15,7 +15,7 @@
   - 语言与输入严格保持一致（中文 / 英文 / 中英混写）；
   - 只负责扩写澄清需求，**不直接回答问题**、**不编造用户未提及的技术栈**、默认约 800 字符上限，并自动剥离多余首尾引号与代码围栏；
   - 可在侧栏随时查看或自定义 System Prompt。
-- **多模型通用接入**：零外部运行依赖，侧栏支持 **OpenAI 兼容接口（DeepSeek / OpenAI / 各类中转）**、**Google Gemini API** 与 **本地 Ollama**，内置一键连接测试与在线试测沙盒。
+- **多模型通用接入，支持免配置开箱即用**：默认内置**免费体验通道**（DeepSeek 驱动，单 IP 每日 50 次 / 全站每日 500 次防刷保护），安装启用即可直接使用；也随时可在右侧栏切换为您自己的 **OpenAI 兼容接口（DeepSeek / OpenAI / 各类中转）**、**Google Gemini API** 或 **本地 Ollama**，内置连通性测试与在线试测沙盒。
 
 ---
 
@@ -40,7 +40,7 @@
    ```powershell
    powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\enable-cdp.ps1
    ```
-4. 逐行向用户汇报快捷方式更新结果，并提示用户自行完成：**完全退出后从已更新的快捷方式重启 Antigravity → 在 Plugins 面板启用「提示词增强」→ 打开右侧扩展栏填写模型 API 配置**。
+4. 逐行向用户汇报快捷方式更新结果，并提示用户自行完成：**完全退出后从已更新的快捷方式重启 Antigravity → 在 Plugins 面板启用「提示词增强」即可直接使用**（如需改用自有 API Key 可在右侧扩展栏切换）。
 
 ---
 
@@ -58,12 +58,11 @@
 1. 打开解压/克隆后的文件夹，双击运行 **`install.bat`**。
 2. 插件安装完成后，终端会询问是否为 Antigravity 快捷方式添加调试参数 `--remote-debugging-port=0`，直接按 **Enter** 确认即可。
 
-### 第 3 步：启用并配置接口
+### 第 3 步：启用即可使用（可选自定义接口）
 1. **完全退出** Antigravity（确保后台进程已彻底退出），再从桌面或开始菜单的 `Antigravity` 快捷方式重新打开。
 2. 在 Antigravity 的 **Plugins** 面板中找到并启用 **提示词增强（agy-prompt-enhancer）**。
-3. 在对话顶部点击 **… → Extensions → 提示词增强** 打开右侧配置面板：
-   - 选择服务商并填写 **Base URL**、**API Key**（Ollama 免填）、**模型名称**；
-   - 点击 **测试连接** 验证通过后，点击 **保存配置**。
+3. **现在即可直接用！** 默认已启用内置免费体验通道，回到输入框输入一句话点击底栏 **✨** 按钮（或按 `Alt+E`）即可增强。
+4. 如果您希望使用更高的自有额度或指定模型，在对话顶部点击 **… → Extensions → 提示词增强** 打开右侧配置面板，选择自己的服务商并填写 **Base URL**、**API Key**（Ollama 免填）、**模型名称**，测试连接后保存即可。
 
 ---
 
@@ -152,3 +151,16 @@ npm test
    - 确认 **服务商类型** 与 **Base URL / 模型名** 匹配（例如 DeepSeek 需选「OpenAI 兼容接口」）；若使用本地 Ollama，请先确认 Ollama 客户端正在运行且已拉取对应模型。
 3. **API Key 会不会泄露或被上传？**
    - 不会。您的 API Key 只保存在本机 `%USERPROFILE%\.gemini\antigravity\sidecar_data\agy-prompt-enhancer\prompt_enhancer\data\settings.json` 中，插件的调试日志也不记录密钥与提示词明文，仅在您主动发起增强或测试时请求您指定的模型接口。
+
+---
+
+## ☁️ 团队共享（Cloudflare Workers + DeepSeek 云端代理）
+
+如果您想把插件分享给朋友或小团队成员且**不暴露您自己的 DeepSeek API Key**，仓库内已经自带了零依赖的 Cloudflare Workers 代理代码（`worker/`）：
+
+- 真实 `DEEPSEEK_API_KEY` 保存在 Cloudflare 云端加密环境变量中；
+- 可为每位朋友分发独立访问码（支持随时吊销与每日次数限流）；
+- 服务端强制锁定“提示词增强”用途，防止被当成通用聊天接口滥用；
+- 朋友端插件只需选择 **OpenAI 兼容接口** 并填入您的 Worker 地址与访问码即可使用。
+
+详细 3 分钟部署步骤请查看：[worker/README.md](./worker/README.md)。

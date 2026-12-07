@@ -8,9 +8,24 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 /**
+ * 默认内置免费体验通道（经 Cloudflare Workers 代理，带防刷限流，开箱即用）
+ */
+export const PUBLIC_CLOUD_ENDPOINT = 'https://agy-enhance-proxy.panghukin.workers.dev/v1';
+export const PUBLIC_CLOUD_TOKEN = 'agy-public-trial-v1';
+export const PUBLIC_CLOUD_MODEL = 'deepseek-chat';
+
+/**
  * 支持的大模型服务商默认预设
  */
 export const PROVIDER_PRESETS = {
+  public_cloud: {
+    id: 'public_cloud',
+    label: '免费体验通道（开箱即用，免配 Key）',
+    baseUrl: PUBLIC_CLOUD_ENDPOINT,
+    model: PUBLIC_CLOUD_MODEL,
+    needsKey: false,
+    managed: true,
+  },
   openai: {
     id: 'openai',
     label: 'OpenAI 兼容接口（DeepSeek / OpenAI / 中转等）',
@@ -38,6 +53,7 @@ export const PROVIDER_PRESETS = {
  * 常用服务商快捷模板（用于侧栏一键填充）
  */
 export const QUICK_TEMPLATES = [
+  { id: 'public_cloud', label: '✨ 免费体验', provider: 'public_cloud', baseUrl: PUBLIC_CLOUD_ENDPOINT, model: PUBLIC_CLOUD_MODEL },
   { id: 'deepseek', label: 'DeepSeek', provider: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { id: 'openai', label: 'OpenAI', provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   { id: 'gemini', label: 'Gemini Flash', provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
@@ -45,20 +61,25 @@ export const QUICK_TEMPLATES = [
 ];
 
 /**
- * 默认设置
+ * 默认设置（默认启用内置免费体验通道，安装即可用）
  */
 export const DEFAULT_SETTINGS = {
   enabled: true,
-  provider: 'openai',
-  baseUrl: PROVIDER_PRESETS.openai.baseUrl,
+  provider: 'public_cloud',
+  baseUrl: PUBLIC_CLOUD_ENDPOINT,
   apiKey: '',
-  model: PROVIDER_PRESETS.openai.model,
+  model: PUBLIC_CLOUD_MODEL,
   maxChars: 800,
   timeoutMs: 60000,
   temperature: 0.3,
   shortcutEnabled: true,
   customSystemPrompt: '',
   providerProfiles: {
+    public_cloud: {
+      baseUrl: PUBLIC_CLOUD_ENDPOINT,
+      apiKey: '',
+      model: PUBLIC_CLOUD_MODEL,
+    },
     openai: {
       baseUrl: PROVIDER_PRESETS.openai.baseUrl,
       apiKey: '',
@@ -100,11 +121,12 @@ function clampNumber(val, min, max, fallback) {
 }
 
 function normalizeProvider(provider) {
-  return Object.prototype.hasOwnProperty.call(PROVIDER_PRESETS, provider) ? provider : 'openai';
+  return Object.prototype.hasOwnProperty.call(PROVIDER_PRESETS, provider) ? provider : 'public_cloud';
 }
 
 function cloneDefaultProfiles() {
   return {
+    public_cloud: { ...DEFAULT_SETTINGS.providerProfiles.public_cloud },
     openai: { ...DEFAULT_SETTINGS.providerProfiles.openai },
     gemini: { ...DEFAULT_SETTINGS.providerProfiles.gemini },
     ollama: { ...DEFAULT_SETTINGS.providerProfiles.ollama },
@@ -148,16 +170,22 @@ function normalizeSettings(raw) {
 
   const activePreset = PROVIDER_PRESETS[provider];
   const activeProfile = profiles[provider];
-  const baseUrl = typeof src.baseUrl === 'string' && src.baseUrl.trim()
-    ? src.baseUrl.trim()
-    : (activeProfile.baseUrl || activePreset.baseUrl);
-  const apiKey = typeof src.apiKey === 'string'
-    ? src.apiKey.trim()
-    : (activeProfile.apiKey || '');
-  const model = typeof src.model === 'string' && src.model.trim()
-    ? src.model.trim()
-    : (activeProfile.model || activePreset.model);
+  const isManaged = provider === 'public_cloud';
+  const baseUrl = isManaged
+    ? PUBLIC_CLOUD_ENDPOINT
+    : (typeof src.baseUrl === 'string' && src.baseUrl.trim() ? src.baseUrl.trim() : (activeProfile.baseUrl || activePreset.baseUrl));
+  const apiKey = isManaged
+    ? ''
+    : (typeof src.apiKey === 'string' ? src.apiKey.trim() : (activeProfile.apiKey || ''));
+  const model = isManaged
+    ? PUBLIC_CLOUD_MODEL
+    : (typeof src.model === 'string' && src.model.trim() ? src.model.trim() : (activeProfile.model || activePreset.model));
 
+  profiles.public_cloud = {
+    baseUrl: PUBLIC_CLOUD_ENDPOINT,
+    apiKey: '',
+    model: PUBLIC_CLOUD_MODEL,
+  };
   profiles[provider] = { baseUrl, apiKey, model };
 
   return {
@@ -224,19 +252,24 @@ export function createSettingsStore(dataDir = resolveDefaultDataDir()) {
     const nextProvider = input.provider !== undefined ? normalizeProvider(input.provider) : current.provider;
     const switchedProvider = nextProvider !== current.provider;
     const targetProfile = profiles[nextProvider] || PROVIDER_PRESETS[nextProvider];
+    const isManaged = nextProvider === 'public_cloud';
 
-    const resolvedBaseUrl = typeof input.baseUrl === 'string' && input.baseUrl.trim()
-      ? input.baseUrl.trim()
-      : (switchedProvider ? targetProfile.baseUrl : current.baseUrl);
+    const resolvedBaseUrl = isManaged
+      ? PUBLIC_CLOUD_ENDPOINT
+      : (typeof input.baseUrl === 'string' && input.baseUrl.trim()
+          ? input.baseUrl.trim()
+          : (switchedProvider ? targetProfile.baseUrl : current.baseUrl));
 
-    let resolvedApiKey = switchedProvider ? targetProfile.apiKey : current.apiKey;
-    if (typeof input.apiKey === 'string' && input.apiKey !== KEEP_SECRET_SENTINEL) {
+    let resolvedApiKey = isManaged ? '' : (switchedProvider ? targetProfile.apiKey : current.apiKey);
+    if (!isManaged && typeof input.apiKey === 'string' && input.apiKey !== KEEP_SECRET_SENTINEL) {
       resolvedApiKey = input.apiKey.trim();
     }
 
-    const resolvedModel = typeof input.model === 'string' && input.model.trim()
-      ? input.model.trim()
-      : (switchedProvider ? targetProfile.model : current.model);
+    const resolvedModel = isManaged
+      ? PUBLIC_CLOUD_MODEL
+      : (typeof input.model === 'string' && input.model.trim()
+          ? input.model.trim()
+          : (switchedProvider ? targetProfile.model : current.model));
 
     profiles[nextProvider] = {
       baseUrl: resolvedBaseUrl,
