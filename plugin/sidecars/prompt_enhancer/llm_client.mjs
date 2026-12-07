@@ -114,7 +114,7 @@ export function validateLlmConfig(config) {
 /**
  * 发起单次文本补全请求（供增强与连通性测试复用）
  */
-async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchImpl = fetch, timeoutOverrideMs, retryDelayMs = 250 }) {
+async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchImpl = fetch, timeoutOverrideMs }) {
   const provider = Object.prototype.hasOwnProperty.call(PROVIDER_PRESETS, config?.provider)
     ? config.provider
     : 'public_cloud';
@@ -125,7 +125,6 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
   const timeoutMs = Number(timeoutOverrideMs || config.timeoutMs || 60000);
   const temperature = Number.isFinite(Number(config.temperature)) ? Number(config.temperature) : 0.3;
 
-  // 显式关闭长连接复用，防止常驻进程复用到被代理或边缘节点静默断开的空闲连接
   const headers = {
     'Content-Type': 'application/json',
     Connection: 'close',
@@ -161,78 +160,89 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
     });
   }
 
-  if (signal?.aborted) {
-    return { ok: false, code: 'aborted', error: '已取消增强' };
+  const controller = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      return { ok: false, code: 'aborted', error: '已取消增强' };
+    }
+    signal.addEventListener('abort', onParentAbort, { once: true });
   }
-
   const deadline = Date.now() + timeoutMs;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) {
-      return { ok: false, code: 'llm_error', error: `请求超时（>${Math.round(timeoutMs / 1000)}s）` };
-    }
+  const sleepAbortable = (ms) => new Promise((resolve) => {
+    if (controller.signal.aborted) { resolve(); return; }
+    const id = setTimeout(() => {
+      controller.signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(id);
+      resolve();
+    };
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+  });
 
-    const controller = new AbortController();
-    let timedOut = false;
-    const onParentAbort = () => controller.abort();
-    if (signal) {
-      signal.addEventListener('abort', onParentAbort, { once: true });
-    }
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, remainingMs);
-
-    try {
-      const res = await fetchImpl(url, {
-        method: 'POST',
-        headers,
-        body,
-        signal: controller.signal,
-      });
-
-      const rawText = await res.text();
-      if (!res.ok) {
-        return { ok: false, code: 'llm_error', error: extractApiErrorDetail(res.status, rawText) };
-      }
-
-      let parsed;
+  try {
+    let res = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        return { ok: false, code: 'llm_error', error: '模型返回了非 JSON 响应' };
-      }
-
-      const reply = extractReplyText(provider, parsed);
-      return { ok: true, text: reply };
-    } catch (err) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) {
-        if (timedOut && !signal?.aborted) {
-          return { ok: false, code: 'llm_error', error: `请求超时（>${Math.round(timeoutMs / 1000)}s）` };
+        res = await fetchImpl(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: controller.signal,
+        });
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const isAbort = err?.name === 'AbortError' || controller.signal.aborted || signal?.aborted;
+        const hasBudget = (deadline - Date.now()) > 3000;
+        if (attempt === 0 && !isAbort && hasBudget) {
+          // 遇到空闲长连接断连（如 fetch failed / ECONNRESET）时短暂等待后静默重连一次
+          await sleepAbortable(250);
+          continue;
         }
-        return { ok: false, code: 'aborted', error: '已取消增强' };
+        throw err;
       }
-
-      // 底层网络瞬时断连（如空闲连接重置）时自动静默重试 1 次
-      if (attempt === 0 && !signal?.aborted && (deadline - Date.now()) > 1500) {
-        if (retryDelayMs > 0) {
-          await new Promise(resolve => setTimeout(resolve, retryDelayMs));
-        }
-        continue;
-      }
-
-      const cause = err?.cause?.code || err?.cause?.message || '';
-      const baseMsg = err?.message || '网络请求失败';
-      const detail = cause && !baseMsg.includes(cause) ? `${baseMsg} (${cause})` : baseMsg;
-      return { ok: false, code: 'unknown', error: detail };
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onParentAbort);
     }
-  }
+    if (lastErr) throw lastErr;
 
-  return { ok: false, code: 'unknown', error: '网络请求失败' };
+    const rawText = await res.text();
+    if (!res.ok) {
+      return { ok: false, code: 'llm_error', error: extractApiErrorDetail(res.status, rawText) };
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { ok: false, code: 'llm_error', error: '模型返回了非 JSON 响应' };
+    }
+
+    const reply = extractReplyText(provider, parsed);
+    return { ok: true, text: reply };
+  } catch (err) {
+    if (err?.name === 'AbortError' || controller.signal.aborted) {
+      if (timedOut && !signal?.aborted) {
+        return { ok: false, code: 'llm_error', error: `请求超时（>${Math.round(timeoutMs / 1000)}s）` };
+      }
+      return { ok: false, code: 'aborted', error: '已取消增强' };
+    }
+    const cause = err?.cause?.code || err?.cause?.message || '';
+    const detail = err?.message || '网络请求失败';
+    return { ok: false, code: 'unknown', error: cause ? `${detail} (${cause})` : detail };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onParentAbort);
+  }
 }
 
 /**
@@ -240,7 +250,7 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
  * @param {object} params
  * @returns {Promise<{ ok: boolean, text?: string, code?: string, error?: string, durationMs: number }>}
  */
-export async function enhancePromptText({ text, config, signal, fetchImpl = fetch, retryDelayMs }) {
+export async function enhancePromptText({ text, config, signal, fetchImpl = fetch }) {
   const startedAt = Date.now();
   const cleanInput = String(text ?? '').replace(/\u200B/g, '').trim();
   if (!cleanInput) {
@@ -263,7 +273,6 @@ export async function enhancePromptText({ text, config, signal, fetchImpl = fetc
     config,
     signal,
     fetchImpl,
-    retryDelayMs,
   });
 
   const durationMs = Date.now() - startedAt;
@@ -284,7 +293,7 @@ export async function enhancePromptText({ text, config, signal, fetchImpl = fetc
  * @param {object} params
  * @returns {Promise<{ ok: boolean, reply?: string, code?: string, error?: string, durationMs: number }>}
  */
-export async function testConnection({ config, signal, fetchImpl = fetch, retryDelayMs }) {
+export async function testConnection({ config, signal, fetchImpl = fetch }) {
   const startedAt = Date.now();
   const check = validateLlmConfig(config);
   if (!check.ok) {
@@ -297,7 +306,6 @@ export async function testConnection({ config, signal, fetchImpl = fetch, retryD
     config,
     signal,
     fetchImpl,
-    retryDelayMs,
     timeoutOverrideMs: Math.min(Number(config?.timeoutMs || 60000), 20000),
   });
 

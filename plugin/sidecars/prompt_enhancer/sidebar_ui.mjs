@@ -262,6 +262,34 @@ export function createSidebarHtml() {
   }
   .code-ok { color: var(--ok); font-weight: 600; }
   .code-err { color: var(--err); font-weight: 600; }
+  .ver-badge {
+    font-size: 11px;
+    color: var(--muted-fg);
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border-col);
+    background: var(--bg);
+  }
+  .update-card {
+    display: none;
+    border-color: rgba(129, 140, 248, 0.55);
+    background: linear-gradient(135deg, rgba(129, 140, 248, 0.12), rgba(56, 189, 248, 0.06));
+  }
+  .update-card.show { display: block; }
+  .update-notes {
+    margin: 6px 0 8px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    background: var(--bg);
+    border: 1px solid var(--border-col);
+    font-size: 11.5px;
+    color: var(--muted-fg);
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+  a.btn { text-decoration: none; }
 </style>
 </head>
 <body>
@@ -270,14 +298,32 @@ export function createSidebarHtml() {
     <div class="header-row">
       <div class="title-box">
         <h1>✨ 提示词增强</h1>
+        <span id="version-badge" class="ver-badge">v1.1.0</span>
         <span id="cdp-badge" class="badge"><span class="dot"></span>检测中…</span>
       </div>
-      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
-        <input id="enabled-toggle" type="checkbox" />
-        <span>在输入框显示按钮</span>
-      </label>
+      <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button id="check-update-btn" type="button" class="btn btn-sm">检查更新</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+          <input id="enabled-toggle" type="checkbox" />
+          <span>在输入框显示按钮</span>
+        </label>
+      </div>
     </div>
     <p id="cdp-hint" class="hint">在输入框输入提示词后，点击底栏 ✨ 按钮（或按 Alt+E）即可一键优化，支持随时取消与一键无损撤销。</p>
+    <div id="version-msg" class="status-msg"></div>
+  </div>
+
+  <div id="update-banner" class="card update-card">
+    <div class="section-title" style="margin-bottom:4px;">
+      <span id="update-title">发现新版本</span>
+      <span id="update-date" style="font-size:11px;color:var(--muted-fg);font-weight:400;"></span>
+    </div>
+    <div id="update-notes" class="update-notes"></div>
+    <div class="actions" style="margin-top:0;">
+      <button id="copy-update-cmd" type="button" class="btn btn-primary btn-sm">复制 AI 一键更新指令</button>
+      <a id="open-release-link" class="btn btn-sm" href="https://github.com/panghukin-bit/agy-prompt-enhancer/releases" target="_blank" rel="noopener noreferrer">查看更新日志</a>
+    </div>
+    <div id="update-copy-msg" class="status-msg"></div>
   </div>
 
   <div class="card">
@@ -408,6 +454,16 @@ export function createSidebarHtml() {
   };
 
   const els = {
+    versionBadge: document.getElementById('version-badge'),
+    checkUpdateBtn: document.getElementById('check-update-btn'),
+    versionMsg: document.getElementById('version-msg'),
+    updateBanner: document.getElementById('update-banner'),
+    updateTitle: document.getElementById('update-title'),
+    updateDate: document.getElementById('update-date'),
+    updateNotes: document.getElementById('update-notes'),
+    copyUpdateCmd: document.getElementById('copy-update-cmd'),
+    openReleaseLink: document.getElementById('open-release-link'),
+    updateCopyMsg: document.getElementById('update-copy-msg'),
     cdpBadge: document.getElementById('cdp-badge'),
     cdpHint: document.getElementById('cdp-hint'),
     enabledToggle: document.getElementById('enabled-toggle'),
@@ -453,6 +509,34 @@ export function createSidebarHtml() {
   }
   function hideMsg(el) {
     el.className = 'status-msg';
+  }
+
+  let latestUpdatePrompt = '';
+  function renderVersionInfo(ver, isManualCheck = false) {
+    if (!ver) return;
+    if (ver.currentVersion) {
+      els.versionBadge.textContent = 'v' + ver.currentVersion;
+    }
+    latestUpdatePrompt = ver.updatePrompt || '';
+    els.openReleaseLink.href = ver.htmlUrl || ver.releasesUrl || 'https://github.com/panghukin-bit/agy-prompt-enhancer/releases';
+
+    if (ver.hasUpdate) {
+      els.updateTitle.textContent = '发现新版本 v' + ver.latestVersion + '（当前 v' + ver.currentVersion + '）';
+      els.updateDate.textContent = ver.publishedAt ? ver.publishedAt.slice(0, 10) : '';
+      els.updateNotes.textContent = ver.notes || '包含问题修复与体验优化，点击右侧按钮查看完整更新日志。';
+      els.updateBanner.classList.add('show');
+      hideMsg(els.versionMsg);
+      return;
+    }
+
+    els.updateBanner.classList.remove('show');
+    if (isManualCheck) {
+      if (ver.ok) {
+        showMsg(els.versionMsg, '当前已是最新版本（v' + ver.currentVersion + '）', true);
+      } else {
+        showMsg(els.versionMsg, ver.error || '检查更新失败，请稍后重试', false);
+      }
+    }
   }
 
   function renderCdpStatus(cdp) {
@@ -583,7 +667,34 @@ export function createSidebarHtml() {
 
     applyProviderFields(data.settings.provider);
     renderLogs(data.logs);
+    renderVersionInfo(data.version, false);
+    apiFetch('/api/version', { force: false })
+      .then(v => renderVersionInfo(v, false))
+      .catch(() => {});
   }
+
+  els.checkUpdateBtn.addEventListener('click', async () => {
+    els.checkUpdateBtn.disabled = true;
+    hideMsg(els.versionMsg);
+    try {
+      const ver = await apiFetch('/api/version', { force: true });
+      renderVersionInfo(ver, true);
+    } catch (err) {
+      showMsg(els.versionMsg, '检查更新失败：' + (err?.message || err), false);
+    } finally {
+      els.checkUpdateBtn.disabled = false;
+    }
+  });
+
+  els.copyUpdateCmd.addEventListener('click', async () => {
+    if (!latestUpdatePrompt) return;
+    try {
+      await navigator.clipboard.writeText(latestUpdatePrompt);
+      showMsg(els.updateCopyMsg, '已复制！在 Antigravity 新开对话粘贴发送即可更新。', true);
+    } catch {
+      showMsg(els.updateCopyMsg, '请手动复制并在对话发送： ' + latestUpdatePrompt, true);
+    }
+  });
 
   els.provider.addEventListener('change', () => {
     applyProviderFields(els.provider.value);

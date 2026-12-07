@@ -16,6 +16,7 @@
   - 只负责扩写澄清需求，**不直接回答问题**、**不编造用户未提及的技术栈**、默认约 800 字符上限，并自动剥离多余首尾引号与代码围栏；
   - 可在侧栏随时查看或自定义 System Prompt。
 - **多模型通用接入，支持免配置开箱即用**：默认内置**免费体验通道**（DeepSeek 驱动，单 IP 每日 50 次 / 全站每日 500 次防刷保护），安装启用即可直接使用；也随时可在右侧栏切换为您自己的 **OpenAI 兼容接口（DeepSeek / OpenAI / 各类中转）**、**Google Gemini API** 或 **本地 Ollama**，内置连通性测试与在线试测沙盒。
+- **侧栏新版本提醒与更新日志**：打开右侧扩展栏时自动检查最新版本，有更新时可直接复制 AI 一键更新指令或查看 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -100,7 +101,12 @@
 
 ## 🔄 更新与卸载
 
-- **更新**：执行 `git pull` 拉取最新代码（或重新下载 ZIP 覆盖），再双击运行 **`install.bat`**（或在终端运行 `.\scripts\manage-plugin.ps1 -Action install`）。插件目录更新后会自动平滑重载，无需重新填写配置。
+- **让 AI 一键更新**（推荐）：在 Antigravity 新开对话发送：
+  ```text
+  请按 https://github.com/panghukin-bit/agy-prompt-enhancer/blob/main/README.md 帮我把 agy-prompt-enhancer 更新到最新版。
+  ```
+- **手动更新**：执行 `git pull` 拉取最新代码（或重新下载 ZIP 覆盖），再双击运行 **`install.bat`**（或在终端运行 `.\scripts\manage-plugin.ps1 -Action install`）。插件目录更新后会自动平滑重载，无需重新填写配置。
+- **版本更新日志**：查看 [CHANGELOG.md](./CHANGELOG.md) 或 [GitHub Releases](https://github.com/panghukin-bit/agy-prompt-enhancer/releases)。
 - **卸载**：双击运行 **`uninstall.bat`**（或执行 `.\scripts\manage-plugin.ps1 -Action uninstall`）。
   - 插件安装位置：`%USERPROFILE%\.gemini\config\plugins\agy-prompt-enhancer`
   - 用户配置保存位置：`%USERPROFILE%\.gemini\antigravity\sidecar_data\agy-prompt-enhancer\prompt_enhancer\data\settings.json`
@@ -115,6 +121,7 @@ agy-prompt-enhancer/
 ├── uninstall.bat                       # Windows 一键卸载
 ├── package.json
 ├── LICENSE
+├── CHANGELOG.md
 ├── README.md
 ├── scripts/
 │   ├── manage-plugin.ps1               # 插件安装/卸载脚本（非交互）
@@ -132,7 +139,8 @@ agy-prompt-enhancer/
             ├── llm_client.mjs          # OpenAI / Gemini / Ollama 适配与日志
             ├── prompts.mjs             # 提示词模板与返回文本清洗
             ├── settings.mjs            # 配置持久化与脱敏视图
-            └── sidebar_ui.mjs          # 右侧扩展栏配置面板
+            ├── sidebar_ui.mjs          # 右侧扩展栏配置面板
+            └── version_check.mjs       # GitHub Releases 新版本检测与更新提醒
 ```
 
 运行全部单元测试（需 Node.js >= 20）：

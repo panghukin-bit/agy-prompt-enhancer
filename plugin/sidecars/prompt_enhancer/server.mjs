@@ -3,7 +3,7 @@
  * 负责启动后台 CDP 注入器、侧栏 Web UI 服务、模型调用与文件变更自动重载
  */
 
-import { readdirSync, statSync, watch } from 'node:fs';
+import { existsSync, readdirSync, statSync, watch } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startCdpInjector } from './cdp_injector.mjs';
@@ -11,10 +11,12 @@ import { createLogStore, enhancePromptText, testConnection } from './llm_client.
 import { DEFAULT_SYSTEM_PROMPT } from './prompts.mjs';
 import { createSettingsStore, KEEP_SECRET_SENTINEL, PROVIDER_PRESETS, QUICK_TEMPLATES } from './settings.mjs';
 import { createSidebarHtml } from './sidebar_ui.mjs';
+import { createVersionChecker } from './version_check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const settingsStore = createSettingsStore();
 const logStore = createLogStore(50);
+const versionChecker = createVersionChecker();
 
 /**
  * 安装 EPIPE 与未捕获异常保护，防止宿主关闭管道导致 Sidecar 异常崩溃
@@ -76,37 +78,51 @@ async function handleEnhance({ text, signal, overrideConfig }) {
 }
 
 /**
- * 监听代码变更以支持插件原地更新后自动平滑重启
- * 仅在 .mjs 源码文件的修改时间或大小真实变动时触发，避免宿主定时扫描 sidecar.json 引起误重启
+ * 监听 .mjs 代码文件实际内容变更，防止宿主周期性触碰 sidecar.json 引发每小时误重启
  */
+function snapshotMjsFiles(dir) {
+  const map = new Map();
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.mjs')) continue;
+      const st = statSync(join(dir, entry.name), { throwIfNoEntry: false });
+      if (st) map.set(entry.name, `${st.size}:${Math.trunc(st.mtimeMs)}`);
+    }
+  } catch {}
+  return map;
+}
+
+function mapsEqual(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a.entries()) {
+    if (b.get(k) !== v) return false;
+  }
+  return true;
+}
+
 function startSelfReloadWatcher(dir, onChange) {
   let timer = null;
   let watcher = null;
-  const snapshots = new Map();
+  let baseline = snapshotMjsFiles(dir);
+  const updateMarker = join(dir, '..', '..', '.update-in-progress');
 
-  const stampOf = (filePath) => {
-    try {
-      const st = statSync(filePath);
-      return `${Math.round(st.mtimeMs)}:${st.size}`;
-    } catch {
-      return null;
+  const evaluateChanges = (triggerName) => {
+    if (existsSync(updateMarker)) {
+      timer = setTimeout(() => evaluateChanges(triggerName), 400);
+      return;
+    }
+    const current = snapshotMjsFiles(dir);
+    if (!mapsEqual(baseline, current)) {
+      baseline = current;
+      onChange(`code changed: ${triggerName}`);
     }
   };
 
   try {
-    for (const name of readdirSync(dir)) {
-      if (name.endsWith('.mjs')) {
-        const stamp = stampOf(join(dir, name));
-        if (stamp) snapshots.set(name, stamp);
-      }
-    }
     watcher = watch(dir, { persistent: false }, (_eventType, filename) => {
       if (!filename || !filename.endsWith('.mjs')) return;
-      const nextStamp = stampOf(join(dir, filename));
-      if (!nextStamp || snapshots.get(filename) === nextStamp) return;
-      snapshots.set(filename, nextStamp);
       clearTimeout(timer);
-      timer = setTimeout(() => onChange(`file changed: ${filename}`), 350);
+      timer = setTimeout(() => evaluateChanges(filename), 450);
     });
   } catch {
     return () => {};
@@ -137,11 +153,16 @@ async function startWebPanel(injector) {
     ok: true,
     settings: settingsStore.toPublicView(),
     cdp: injector.status(),
+    version: versionChecker.getCachedState(),
     presets: PROVIDER_PRESETS,
     quickTemplates: QUICK_TEMPLATES,
     defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT,
     logs: logStore.list(),
   }), 'POST');
+
+  app.api('/api/version', async (data) => {
+    return versionChecker.check({ force: Boolean(data?.force) });
+  }, 'POST');
 
   app.api('/api/config', async (data) => {
     const next = settingsStore.update(data || {});

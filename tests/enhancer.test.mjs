@@ -25,6 +25,7 @@ import {
   PUBLIC_CLOUD_MODEL,
   PUBLIC_CLOUD_TOKEN,
 } from '../plugin/sidecars/prompt_enhancer/settings.mjs';
+import { compareVersions, createVersionChecker } from '../plugin/sidecars/prompt_enhancer/version_check.mjs';
 
 test('stripWrappingQuotes 剥离英中引号与代码围栏并保留正常文本', () => {
   assert.equal(stripWrappingQuotes('"请优化登录页"'), '请优化登录页');
@@ -207,50 +208,6 @@ test('enhancePromptText 正确处理中止与服务端异常', async () => {
   assert.equal(testOk.reply, 'OK');
 });
 
-test('enhancePromptText 使用 Connection: close 并在底层网络断连时自动静默重试 1 次', async () => {
-  let calls = 0;
-  let capturedHeaders = null;
-  const retryOk = await enhancePromptText({
-    text: '优化接口报错处理',
-    config: { provider: 'public_cloud', maxChars: 800 },
-    retryDelayMs: 0,
-    fetchImpl: async (_url, init) => {
-      calls++;
-      capturedHeaders = init.headers;
-      if (calls === 1) {
-        const err = new TypeError('fetch failed');
-        err.cause = { code: 'ECONNRESET' };
-        throw err;
-      }
-      return new Response(JSON.stringify({
-        choices: [{ message: { content: '请完善接口的错误处理与用户提示。' } }],
-      }), { status: 200 });
-    },
-  });
-  assert.equal(calls, 2);
-  assert.equal(capturedHeaders.Connection, 'close');
-  assert.equal(retryOk.ok, true);
-  assert.equal(retryOk.text, '请完善接口的错误处理与用户提示。');
-
-  // 连续两次均断开时应透出 cause 错误码
-  let failCalls = 0;
-  const retryFail = await enhancePromptText({
-    text: '优化接口报错处理',
-    config: { provider: 'public_cloud', maxChars: 800 },
-    retryDelayMs: 0,
-    fetchImpl: async () => {
-      failCalls++;
-      const err = new TypeError('fetch failed');
-      err.cause = { code: 'ECONNRESET' };
-      throw err;
-    },
-  });
-  assert.equal(failCalls, 2);
-  assert.equal(retryFail.ok, false);
-  assert.equal(retryFail.code, 'unknown');
-  assert.match(retryFail.error, /fetch failed \(ECONNRESET\)/);
-});
-
 test('extractTextFromLexicalJson 与 buildClientBundle 正常提取文本并检测非文本引用节点', () => {
   const plain = extractTextFromLexicalJson({
     root: {
@@ -408,4 +365,121 @@ test('replaceLexicalWithText 保留 @mention 引用节点并清空原文本，�
   // 撤销后完全还原原始段落与原文本
   assert.equal(restoreLexicalFromJson(editor, beforeJson), true);
   assert.deepEqual(editor.getEditorState().toJSON(), beforeJson);
+});
+
+test('enhancePromptText 携带 Connection: close 且遇瞬时断连自动重试 1 次（中止不重试）', async () => {
+  let calls = 0;
+  let capturedHeaders = null;
+  const retryRes = await enhancePromptText({
+    text: '优化接口报错',
+    config: { provider: 'public_cloud', timeoutMs: 15000 },
+    fetchImpl: async (_url, init) => {
+      calls++;
+      capturedHeaders = init.headers;
+      if (calls === 1) {
+        const err = new TypeError('fetch failed');
+        err.cause = { code: 'ECONNRESET' };
+        throw err;
+      }
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: '请优化接口的异常捕获与错误码返回。' } }],
+      }), { status: 200 });
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(capturedHeaders.Connection, 'close');
+  assert.equal(retryRes.ok, true);
+  assert.equal(retryRes.text, '请优化接口的异常捕获与错误码返回。');
+
+  // 两次全部断连时返回附带 cause 的可读报错
+  let failCalls = 0;
+  const failRes = await enhancePromptText({
+    text: '优化接口报错',
+    config: { provider: 'public_cloud', timeoutMs: 15000 },
+    fetchImpl: async () => {
+      failCalls++;
+      const err = new TypeError('fetch failed');
+      err.cause = { code: 'ECONNRESET' };
+      throw err;
+    },
+  });
+  assert.equal(failCalls, 2);
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.code, 'unknown');
+  assert.match(failRes.error, /ECONNRESET/);
+
+  // 外部中止时不重试
+  const ac = new AbortController();
+  let abortCalls = 0;
+  const abortRes = await enhancePromptText({
+    text: 'test',
+    config: { provider: 'public_cloud', timeoutMs: 15000 },
+    signal: ac.signal,
+    fetchImpl: async () => {
+      abortCalls++;
+      ac.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    },
+  });
+  assert.equal(abortCalls, 1);
+  assert.equal(abortRes.ok, false);
+  assert.equal(abortRes.code, 'aborted');
+});
+
+test('compareVersions 正确比较语义化版本号', () => {
+  assert.equal(compareVersions('1.1.0', '1.1.1'), -1);
+  assert.equal(compareVersions('v1.10.0', 'v1.2.0'), 1);
+  assert.equal(compareVersions('1.1.0', 'v1.1.0'), 0);
+  assert.equal(compareVersions('2.0.0-beta.1', '1.9.9'), 1);
+});
+
+test('createVersionChecker 检测新版本、处理 404 与 12 小时缓存机制', async () => {
+  let fakeNow = 1000;
+  let fetchCount = 0;
+  let nextStatus = 200;
+  let nextPayload = {
+    tag_name: 'v1.2.0',
+    name: 'v1.2.0',
+    body: '- 修复问题\n- 优化性能',
+    html_url: 'https://github.com/panghukin-bit/agy-prompt-enhancer/releases/tag/v1.2.0',
+    published_at: '2026-12-08T10:00:00Z',
+  };
+
+  const checker = createVersionChecker({
+    currentVersion: '1.1.0',
+    cacheTtlMs: 10000,
+    now: () => fakeNow,
+    fetchImpl: async () => {
+      fetchCount++;
+      return new Response(JSON.stringify(nextPayload), { status: nextStatus });
+    },
+  });
+
+  // 初次检查发现新版
+  const r1 = await checker.check();
+  assert.equal(fetchCount, 1);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.hasUpdate, true);
+  assert.equal(r1.latestVersion, '1.2.0');
+  assert.match(r1.notes, /修复问题/);
+
+  // 缓存期内不重复请求
+  fakeNow += 5000;
+  const r2 = await checker.check();
+  assert.equal(fetchCount, 1);
+  assert.equal(r2.hasUpdate, true);
+
+  // force=true 强制重新请求，同版本则 hasUpdate=false
+  nextPayload = { tag_name: 'v1.1.0', body: '' };
+  const r3 = await checker.check({ force: true });
+  assert.equal(fetchCount, 2);
+  assert.equal(r3.ok, true);
+  assert.equal(r3.hasUpdate, false);
+
+  // 404（尚未发 Release）不报错
+  nextStatus = 404;
+  const r4 = await checker.check({ force: true });
+  assert.equal(fetchCount, 3);
+  assert.equal(r4.ok, true);
+  assert.equal(r4.hasUpdate, false);
 });
