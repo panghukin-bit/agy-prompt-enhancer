@@ -207,6 +207,50 @@ test('enhancePromptText 正确处理中止与服务端异常', async () => {
   assert.equal(testOk.reply, 'OK');
 });
 
+test('enhancePromptText 使用 Connection: close 并在底层网络断连时自动静默重试 1 次', async () => {
+  let calls = 0;
+  let capturedHeaders = null;
+  const retryOk = await enhancePromptText({
+    text: '优化接口报错处理',
+    config: { provider: 'public_cloud', maxChars: 800 },
+    retryDelayMs: 0,
+    fetchImpl: async (_url, init) => {
+      calls++;
+      capturedHeaders = init.headers;
+      if (calls === 1) {
+        const err = new TypeError('fetch failed');
+        err.cause = { code: 'ECONNRESET' };
+        throw err;
+      }
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: '请完善接口的错误处理与用户提示。' } }],
+      }), { status: 200 });
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(capturedHeaders.Connection, 'close');
+  assert.equal(retryOk.ok, true);
+  assert.equal(retryOk.text, '请完善接口的错误处理与用户提示。');
+
+  // 连续两次均断开时应透出 cause 错误码
+  let failCalls = 0;
+  const retryFail = await enhancePromptText({
+    text: '优化接口报错处理',
+    config: { provider: 'public_cloud', maxChars: 800 },
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      failCalls++;
+      const err = new TypeError('fetch failed');
+      err.cause = { code: 'ECONNRESET' };
+      throw err;
+    },
+  });
+  assert.equal(failCalls, 2);
+  assert.equal(retryFail.ok, false);
+  assert.equal(retryFail.code, 'unknown');
+  assert.match(retryFail.error, /fetch failed \(ECONNRESET\)/);
+});
+
 test('extractTextFromLexicalJson 与 buildClientBundle 正常提取文本并检测非文本引用节点', () => {
   const plain = extractTextFromLexicalJson({
     root: {

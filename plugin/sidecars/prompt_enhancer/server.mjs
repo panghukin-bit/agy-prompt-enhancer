@@ -3,7 +3,7 @@
  * 负责启动后台 CDP 注入器、侧栏 Web UI 服务、模型调用与文件变更自动重载
  */
 
-import { watch } from 'node:fs';
+import { readdirSync, statSync, watch } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startCdpInjector } from './cdp_injector.mjs';
@@ -77,13 +77,34 @@ async function handleEnhance({ text, signal, overrideConfig }) {
 
 /**
  * 监听代码变更以支持插件原地更新后自动平滑重启
+ * 仅在 .mjs 源码文件的修改时间或大小真实变动时触发，避免宿主定时扫描 sidecar.json 引起误重启
  */
 function startSelfReloadWatcher(dir, onChange) {
   let timer = null;
   let watcher = null;
+  const snapshots = new Map();
+
+  const stampOf = (filePath) => {
+    try {
+      const st = statSync(filePath);
+      return `${Math.round(st.mtimeMs)}:${st.size}`;
+    } catch {
+      return null;
+    }
+  };
+
   try {
+    for (const name of readdirSync(dir)) {
+      if (name.endsWith('.mjs')) {
+        const stamp = stampOf(join(dir, name));
+        if (stamp) snapshots.set(name, stamp);
+      }
+    }
     watcher = watch(dir, { persistent: false }, (_eventType, filename) => {
-      if (!filename || (!filename.endsWith('.mjs') && !filename.endsWith('.json'))) return;
+      if (!filename || !filename.endsWith('.mjs')) return;
+      const nextStamp = stampOf(join(dir, filename));
+      if (!nextStamp || snapshots.get(filename) === nextStamp) return;
+      snapshots.set(filename, nextStamp);
       clearTimeout(timer);
       timer = setTimeout(() => onChange(`file changed: ${filename}`), 350);
     });
