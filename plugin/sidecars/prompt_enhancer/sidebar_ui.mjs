@@ -1,5 +1,5 @@
 /**
- * 侧栏配置与试测面板 HTML 生成模块
+ * 侧栏配置面板 HTML 生成模块
  * 通过 <script src="/preload.js"></script> 与后台 Sidecar 通信并同步宿主主题变量
  */
 
@@ -147,8 +147,7 @@ export function createSidebarHtml() {
   input[type="text"],
   input[type="password"],
   input[type="number"],
-  select,
-  textarea {
+  select {
     width: 100%;
     padding: 7px 10px;
     border-radius: 8px;
@@ -159,13 +158,8 @@ export function createSidebarHtml() {
     font-size: 12.5px;
     outline: none;
   }
-  input:focus, select:focus, textarea:focus {
+  input:focus, select:focus {
     border-color: var(--accent);
-  }
-  textarea {
-    resize: vertical;
-    min-height: 76px;
-    line-height: 1.45;
   }
   .input-group {
     display: flex;
@@ -230,38 +224,6 @@ export function createSidebarHtml() {
   .status-msg.show { display: block; }
   .status-msg.ok { color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.35); }
   .status-msg.err { color: var(--err); border: 1px solid rgba(239, 68, 68, 0.35); }
-  details summary {
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 13px;
-    user-select: none;
-    list-style: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  details summary::after {
-    content: "▾";
-    color: var(--muted-fg);
-  }
-  details[open] summary::after { content: "▴"; }
-  details .details-body { margin-top: 10px; }
-  .log-item {
-    padding: 6px 8px;
-    border-radius: 7px;
-    background: var(--bg);
-    border: 1px solid var(--border-col);
-    font-size: 11.5px;
-    margin-bottom: 6px;
-  }
-  .log-top {
-    display: flex;
-    justify-content: space-between;
-    gap: 6px;
-    margin-bottom: 2px;
-  }
-  .code-ok { color: var(--ok); font-weight: 600; }
-  .code-err { color: var(--err); font-weight: 600; }
   .ver-badge {
     font-size: 11px;
     color: var(--muted-fg);
@@ -298,7 +260,7 @@ export function createSidebarHtml() {
     <div class="header-row">
       <div class="title-box">
         <h1>✨ 提示词增强</h1>
-        <span id="version-badge" class="ver-badge">v1.1.0</span>
+        <span id="version-badge" class="ver-badge">v1.2.1</span>
         <span id="cdp-badge" class="badge"><span class="dot"></span>检测中…</span>
       </div>
       <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -389,48 +351,6 @@ export function createSidebarHtml() {
     </div>
     <div id="config-msg" class="status-msg"></div>
   </div>
-
-  <div class="card">
-    <details>
-      <summary>增强提示词规则（复刻 WorkBuddy，可自定义）</summary>
-      <div class="details-body">
-        <p class="hint" style="margin-top:0;margin-bottom:8px;">留空将默认使用内置规则（语言严格一致、不回答只扩写、不推荐未提及技术栈）。</p>
-        <textarea id="customSystemPrompt" rows="7" placeholder="留空则使用默认 System Prompt"></textarea>
-        <div class="actions" style="margin-top:8px;">
-          <button id="reset-prompt-btn" type="button" class="btn btn-sm">填充默认规则查看</button>
-          <button id="clear-prompt-btn" type="button" class="btn btn-sm">恢复默认（清空自定义）</button>
-        </div>
-      </div>
-    </details>
-  </div>
-
-  <div class="card">
-    <div class="section-title"><span>在线试测增强效果</span></div>
-    <div class="field">
-      <textarea id="sandbox-input" rows="3" placeholder="输入一段简短的需求试试，例如：帮我写一个登录页面，要好看一点"></textarea>
-    </div>
-    <div class="actions">
-      <button id="sandbox-run" type="button" class="btn btn-primary btn-sm">✨ 试测增强</button>
-      <button id="sandbox-copy" type="button" class="btn btn-sm" disabled>复制结果</button>
-    </div>
-    <div class="field" style="margin-top:8px;">
-      <textarea id="sandbox-output" rows="5" readonly placeholder="增强后的提示词将显示在这里…"></textarea>
-    </div>
-    <div id="sandbox-msg" class="status-msg"></div>
-  </div>
-
-  <div class="card">
-    <details id="logs-details">
-      <summary>最近调用日志（scope: enhancePrompt）</summary>
-      <div class="details-body">
-        <div class="actions" style="margin-top:0;margin-bottom:8px;">
-          <button id="refresh-logs" type="button" class="btn btn-sm">刷新</button>
-          <button id="clear-logs" type="button" class="btn btn-sm">清空</button>
-        </div>
-        <div id="logs-list" class="hint">暂无调用记录</div>
-      </div>
-    </details>
-  </div>
 </div>
 
 <script>
@@ -486,18 +406,6 @@ export function createSidebarHtml() {
     testBtn: document.getElementById('test-btn'),
     saveBtn: document.getElementById('save-btn'),
     configMsg: document.getElementById('config-msg'),
-    customSystemPrompt: document.getElementById('customSystemPrompt'),
-    resetPromptBtn: document.getElementById('reset-prompt-btn'),
-    clearPromptBtn: document.getElementById('clear-prompt-btn'),
-    sandboxInput: document.getElementById('sandbox-input'),
-    sandboxRun: document.getElementById('sandbox-run'),
-    sandboxCopy: document.getElementById('sandbox-copy'),
-    sandboxOutput: document.getElementById('sandbox-output'),
-    sandboxMsg: document.getElementById('sandbox-msg'),
-    logsDetails: document.getElementById('logs-details'),
-    refreshLogs: document.getElementById('refresh-logs'),
-    clearLogs: document.getElementById('clear-logs'),
-    logsList: document.getElementById('logs-list'),
   };
 
   let stateCache = null;
@@ -586,26 +494,6 @@ export function createSidebarHtml() {
     }
   }
 
-  function renderLogs(logs) {
-    if (!Array.isArray(logs) || logs.length === 0) {
-      els.logsList.textContent = '暂无调用记录';
-      return;
-    }
-    els.logsList.innerHTML = logs.map(item => {
-      const time = (item.ts || '').replace('T', ' ').slice(0, 19);
-      const cls = item.ok ? 'code-ok' : 'code-err';
-      const label = item.ok ? '成功' : ('失败 [' + item.code + ']');
-      const detail = item.ok
-        ? ('输入 ' + item.inputChars + ' 字 → 输出 ' + item.outputChars + ' 字')
-        : (item.error || '');
-      return '<div class="log-item">'
-        + '<div class="log-top"><span><strong>' + (item.provider || '') + '</strong> / ' + (item.model || '') + '</span>'
-        + '<span class="' + cls + '">' + label + ' · ' + item.durationMs + 'ms</span></div>'
-        + '<div style="color:var(--muted-fg)">' + time + (detail ? ' · ' + detail.replace(/</g, '&lt;') : '') + '</div>'
-        + '</div>';
-    }).join('');
-  }
-
   function collectPayload() {
     const provider = els.provider.value;
     const payload = {
@@ -617,7 +505,6 @@ export function createSidebarHtml() {
       timeoutMs: Math.round(Number(els.timeoutSec.value || 60) * 1000),
       temperature: Number(els.temperature.value || 0.3),
       shortcutEnabled: els.shortcutEnabled.checked,
-      customSystemPrompt: els.customSystemPrompt.value,
     };
     if (keyDirty || els.apiKey.value.trim()) {
       payload.apiKey = els.apiKey.value.trim();
@@ -636,7 +523,6 @@ export function createSidebarHtml() {
     els.maxChars.value = data.settings.maxChars;
     els.timeoutSec.value = Math.round((data.settings.timeoutMs || 60000) / 1000);
     els.temperature.value = data.settings.temperature;
-    els.customSystemPrompt.value = data.settings.customSystemPrompt || '';
 
     if (els.provider.options.length === 0) {
       for (const [id, p] of Object.entries(data.presets)) {
@@ -666,7 +552,6 @@ export function createSidebarHtml() {
     }
 
     applyProviderFields(data.settings.provider);
-    renderLogs(data.logs);
     renderVersionInfo(data.version, false);
     apiFetch('/api/version', { force: false })
       .then(v => renderVersionInfo(v, false))
@@ -749,61 +634,6 @@ export function createSidebarHtml() {
     } finally {
       els.testBtn.disabled = false;
     }
-  });
-
-  els.resetPromptBtn.addEventListener('click', () => {
-    if (stateCache?.defaultSystemPrompt) {
-      els.customSystemPrompt.value = stateCache.defaultSystemPrompt;
-    }
-  });
-  els.clearPromptBtn.addEventListener('click', () => {
-    els.customSystemPrompt.value = '';
-  });
-
-  els.sandboxRun.addEventListener('click', async () => {
-    const text = els.sandboxInput.value.trim();
-    if (!text) {
-      showMsg(els.sandboxMsg, '请先输入一段需要试测的提示词', false);
-      return;
-    }
-    els.sandboxRun.disabled = true;
-    hideMsg(els.sandboxMsg);
-    try {
-      const res = await apiFetch('/api/enhance', { text, overrideConfig: collectPayload() });
-      if (res.ok) {
-        els.sandboxOutput.value = res.text;
-        els.sandboxCopy.disabled = false;
-        showMsg(els.sandboxMsg, '试测成功（耗时 ' + res.durationMs + 'ms）', true);
-      } else {
-        showMsg(els.sandboxMsg, '试测失败 [' + res.code + ']：' + res.error, false);
-      }
-      const logsRes = await apiFetch('/api/logs', {});
-      renderLogs(logsRes.logs);
-    } catch (err) {
-      showMsg(els.sandboxMsg, err.message || '试测请求失败', false);
-    } finally {
-      els.sandboxRun.disabled = false;
-    }
-  });
-
-  els.sandboxCopy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(els.sandboxOutput.value);
-      showMsg(els.sandboxMsg, '已复制到剪贴板', true);
-    } catch {
-      els.sandboxOutput.select();
-      document.execCommand('copy');
-      showMsg(els.sandboxMsg, '已复制到剪贴板', true);
-    }
-  });
-
-  els.refreshLogs.addEventListener('click', async () => {
-    const res = await apiFetch('/api/logs', {});
-    renderLogs(res.logs);
-  });
-  els.clearLogs.addEventListener('click', async () => {
-    const res = await apiFetch('/api/logs', { clear: true });
-    renderLogs(res.logs);
   });
 
   refreshStatus().catch(err => {
