@@ -4,6 +4,7 @@
  */
 
 import { buildSystemPrompt, renderUserPrompt, stripWrappingQuotes } from './prompts.mjs';
+import { proxyFetch } from './proxy_fetch.mjs';
 import { PROVIDER_PRESETS, PUBLIC_CLOUD_ENDPOINT, PUBLIC_CLOUD_MODEL, PUBLIC_CLOUD_TOKEN } from './settings.mjs';
 
 export const AGENT_NAME = 'enhance-prompt';
@@ -114,7 +115,7 @@ export function validateLlmConfig(config) {
 /**
  * 发起单次文本补全请求（供增强与连通性测试复用）
  */
-async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchImpl = fetch, timeoutOverrideMs }) {
+async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchImpl = proxyFetch, timeoutOverrideMs }) {
   const provider = Object.prototype.hasOwnProperty.call(PROVIDER_PRESETS, config?.provider)
     ? config.provider
     : 'public_cloud';
@@ -250,7 +251,7 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
  * @param {object} params
  * @returns {Promise<{ ok: boolean, text?: string, code?: string, error?: string, durationMs: number }>}
  */
-export async function enhancePromptText({ text, config, signal, fetchImpl = fetch }) {
+export async function enhancePromptText({ text, config, signal, fetchImpl = proxyFetch }) {
   const startedAt = Date.now();
   const cleanInput = String(text ?? '').replace(/\u200B/g, '').trim();
   if (!cleanInput) {
@@ -293,7 +294,7 @@ export async function enhancePromptText({ text, config, signal, fetchImpl = fetc
  * @param {object} params
  * @returns {Promise<{ ok: boolean, reply?: string, code?: string, error?: string, durationMs: number }>}
  */
-export async function testConnection({ config, signal, fetchImpl = fetch }) {
+export async function testConnection({ config, signal, fetchImpl = proxyFetch }) {
   const startedAt = Date.now();
   const check = validateLlmConfig(config);
   if (!check.ok) {

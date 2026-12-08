@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { proxyFetch } from './proxy_fetch.mjs';
 
 export const REPO_SLUG = 'panghukin-bit/agy-prompt-enhancer';
 export const RELEASES_API_URL = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`;
@@ -25,7 +26,7 @@ export function readCurrentVersion(manifestPath = PLUGIN_MANIFEST_PATH) {
     const ver = String(raw?.version || '').trim().replace(/^v/i, '');
     if (ver) return ver;
   } catch {}
-  return '1.1.0';
+  return '1.2.0';
 }
 
 /**
@@ -62,7 +63,7 @@ export function compareVersions(a, b) {
  */
 export function createVersionChecker({
   currentVersion = readCurrentVersion(),
-  fetchImpl = fetch,
+  fetchImpl = proxyFetch,
   cacheTtlMs = 12 * 60 * 60 * 1000,
   now = Date.now,
 } = {}) {

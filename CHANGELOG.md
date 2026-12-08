@@ -2,6 +2,18 @@
 
 本项目所有重要版本变更与问题修复均记录在此文档中。
 
+## [1.2.0] - 2026-12-08
+
+### 新增
+- **自动跟随 Windows 系统代理与环境变量代理**：
+  - 所有大模型出站请求与 GitHub 新版本检查均统一经过零依赖代理适配层 `proxy_fetch.mjs`，无需开启 TUN 模式即可走 HTTP/HTTPS 代理或 `CONNECT` 隧道；
+  - 明确代理优先级与回退机制：`localhost`/`127.0.0.1`/`::1` 本地回环强制直连（避免误代理本地 Ollama）→ 环境变量代理（`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` 及 `NO_PROXY`）→ Windows 系统代理（自动读取 `Internet Settings` 注册表 `ProxyEnable` / `ProxyServer` / `ProxyOverride`，带 5 秒缓存）→ 原生直连回退（且在代理端口建连失败时自动回退直连）。
+
+### 修复
+- **解决普通系统代理环境下开箱即用报 `fetch failed` 的问题**：修复原生 Node.js `fetch()` 忽略 Windows 系统代理和环境变量代理导致免费体验通道、OpenAI、Gemini 及更新检测连接失败的问题。
+
+---
+
 ## [1.1.0] - 2026-12-07
 
 ### 新增

@@ -19,6 +19,7 @@
   - 可在侧栏随时查看或自定义 System Prompt。
 - **多模型通用接入，支持免配置开箱即用**：默认内置**免费体验通道**（DeepSeek 驱动，单 IP 每日 50 次 / 全站每日 500 次防刷保护），安装启用即可直接使用；也随时可在右侧栏切换为您自己的 **OpenAI 兼容接口（DeepSeek / OpenAI / 各类中转）**、**Google Gemini API** 或 **本地 Ollama**，内置连通性测试与在线试测沙盒。
 - **侧栏新版本提醒与更新日志**：打开右侧扩展栏时自动检查最新版本，有更新时可直接复制 AI 一键更新指令或查看 [CHANGELOG.md](./CHANGELOG.md)。
+- **自动跟随系统与环境变量代理**：开箱即支持读取环境变量代理与 Windows 系统代理（无需额外开启 TUN 模式），本地回环自动绕过不干扰 Ollama，且代理不可达时自动回退直连。
 
 ---
 
@@ -140,6 +141,7 @@ agy-prompt-enhancer/
             ├── cdp_injector.mjs        # CDP 双向通信与输入框 UI 注入
             ├── llm_client.mjs          # OpenAI / Gemini / Ollama 适配与日志
             ├── prompts.mjs             # 提示词模板与返回文本清洗
+            ├── proxy_fetch.mjs         # 自动跟随系统与环境变量代理适配
             ├── settings.mjs            # 配置持久化与脱敏视图
             ├── sidebar_ui.mjs          # 右侧扩展栏配置面板
             └── version_check.mjs       # GitHub Releases 新版本检测与更新提醒
@@ -157,8 +159,9 @@ npm test
 
 1. **输入框底栏没有出现 ✨ 按钮？**
    - 检查侧栏顶部状态徽章：若显示「未挂载输入框」，说明当前启动 Antigravity 时未带上 `--remote-debugging-port=0`。请确认运行过 `enable-cdp.ps1`，**完全退出** Antigravity 后再从桌面的 `Antigravity` 快捷方式打开（避免通过文件右键或 `antigravity://` 链接冷启动）。
-2. **点击「测试连接」失败？**
+2. **点击「测试连接」或提示 `fetch failed`？**
    - 确认 **服务商类型** 与 **Base URL / 模型名** 匹配（例如 DeepSeek 需选「OpenAI 兼容接口」）；若使用本地 Ollama，请先确认 Ollama 客户端正在运行且已拉取对应模型。
+   - **代理优先级与回退说明（`v1.2.0`+）**：插件按「本地回环（`localhost` / `127.0.0.1` / `::1`）强制直连 → 环境变量代理（`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` 与 `NO_PROXY`）→ Windows 系统代理（注册表开启且未命中 `ProxyOverride`）→ 直连回退」自动路由。若仅使用不支持的 `socks5://` 代理或未开系统代理，请开启 HTTP/HTTPS 系统代理，或改用国内可直连接口（如 DeepSeek 官方 / 本地 Ollama）。
 3. **API Key 会不会泄露或被上传？**
    - 不会。您的 API Key 只保存在本机 `%USERPROFILE%\.gemini\antigravity\sidecar_data\agy-prompt-enhancer\prompt_enhancer\data\settings.json` 中，插件的调试日志也不记录密钥与提示词明文，仅在您主动发起增强或测试时请求您指定的模型接口。
 

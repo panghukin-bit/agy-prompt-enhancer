@@ -9,3 +9,4 @@ settings.json
 .update-in-progress
 worker/wrangler.local.toml
 .wrangler/
+dist/
