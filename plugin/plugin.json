@@ -1,7 +1,7 @@
 {
   "name": "agy-prompt-enhancer",
   "displayName": "提示词增强",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "在 Antigravity 输入框底栏提供一键增强提示词、取消与无损撤销功能（支持 OpenAI 兼容 / Gemini API / 本地 Ollama）",
   "logo": "logo.svg"
 }

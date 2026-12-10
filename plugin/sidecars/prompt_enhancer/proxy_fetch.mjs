@@ -485,6 +485,7 @@ function sendHttpsViaConnectTunnel({ target, proxy, method, headers, bodyBuffer,
     let connectReq = null;
     let tunnelSocket = null;
     let tlsSocket = null;
+    let tunnelAgent = null;
     let targetReq = null;
 
     const cleanup = () => {
@@ -492,6 +493,7 @@ function sendHttpsViaConnectTunnel({ target, proxy, method, headers, bodyBuffer,
     };
     const destroyAll = () => {
       try { targetReq?.destroy(); } catch {}
+      try { tunnelAgent?.destroy(); } catch {}
       try { tlsSocket?.destroy(); } catch {}
       try { tunnelSocket?.destroy(); } catch {}
       try { connectReq?.destroy(); } catch {}
@@ -550,6 +552,9 @@ function sendHttpsViaConnectTunnel({ target, proxy, method, headers, bodyBuffer,
       tlsSocket = tls.connect(tlsOptions);
       tlsSocket.on('error', err => finishReject(err));
 
+      tunnelAgent = new https.Agent({ keepAlive: false, maxSockets: 1 });
+      tunnelAgent.createConnection = () => tlsSocket;
+
       const reqHeaders = { ...headers, Host: target.host, Connection: 'close' };
       targetReq = https.request({
         hostname: targetHostname,
@@ -557,12 +562,14 @@ function sendHttpsViaConnectTunnel({ target, proxy, method, headers, bodyBuffer,
         path: `${target.pathname}${target.search}`,
         method,
         headers: reqHeaders,
-        agent: false,
-        createConnection: () => tlsSocket,
+        agent: tunnelAgent,
       }, (res) => {
         const chunks = [];
         res.on('data', chunk => chunks.push(chunk));
-        res.on('end', () => finishResolve(buildResponseFromIncoming(res, chunks)));
+        res.on('end', () => {
+          try { tunnelAgent?.destroy(); } catch {}
+          finishResolve(buildResponseFromIncoming(res, chunks));
+        });
         res.on('error', err => finishReject(err));
       });
 

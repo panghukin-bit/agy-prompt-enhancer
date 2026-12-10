@@ -2,6 +2,16 @@
 
 本项目所有重要版本变更与问题修复均记录在此文档中。
 
+## [1.2.2] - 2026-12-10
+
+### 修复
+- **彻底修复未开 TUN 仅开系统代理时 HTTPS 请求超时失败的问题**：
+  - 修复 `proxy_fetch.mjs` 中 `sendHttpsViaConnectTunnel` 同时传递 `agent: false` 与 `createConnection` 导致 Node.js 创建新默认 Agent 并忽略自定义隧道套接字、进而在 `CONNECT` 建立后仍绕过代理直接向目标直连的兼容性缺陷；
+  - 改为使用一次性专用 `https.Agent` 覆写 `createConnection` 强制绑定已建立的 `tlsSocket`，并在请求结束/中止时自动释放。
+- **补充防回归测试**：新增校验 `HTTPS CONNECT 200` 后确实向代理隧道写入 TLS `ClientHello`（不绕过代理直连）的单元测试。
+
+---
+
 ## [1.2.1] - 2026-12-08
 
 ### 优化

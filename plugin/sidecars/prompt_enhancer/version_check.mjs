@@ -26,7 +26,7 @@ export function readCurrentVersion(manifestPath = PLUGIN_MANIFEST_PATH) {
     const ver = String(raw?.version || '').trim().replace(/^v/i, '');
     if (ver) return ver;
   } catch {}
-  return '1.2.1';
+  return '1.2.2';
 }
 
 /**

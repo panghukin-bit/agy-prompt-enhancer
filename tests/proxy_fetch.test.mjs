@@ -314,3 +314,52 @@ test('proxyFetch 在 AbortController 中止时立即退出，且在代理建连�
   const body = await fallbackRes.json();
   assert.equal(body.ok, true);
 });
+
+test('proxyFetch 在 HTTPS CONNECT 200 后真正通过隧道发送 TLS ClientHello（不绕过代理直连）', async () => {
+  let receivedClientHello = false;
+  const tunnelSockets = [];
+  const connectProxy = http.createServer();
+
+  connectProxy.on('connect', (req, clientSocket) => {
+    assert.equal(req.url, 'nonexistent.invalid.test:443');
+    tunnelSockets.push(clientSocket);
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    clientSocket.once('data', (chunk) => {
+      // TLS Record: ContentType=0x16 (Handshake), LegacyVersion=0x03 0x01..0x03
+      if (chunk.length >= 2 && chunk[0] === 0x16 && chunk[1] === 0x03) {
+        receivedClientHello = true;
+      }
+      clientSocket.destroy();
+    });
+  });
+
+  const proxyPort = await listenServer(connectProxy);
+  try {
+    const pFetchHttps = createProxyFetch({
+      env: {},
+      platform: 'win32',
+      getWindowsProxy: () => ({
+        enabled: true,
+        server: `127.0.0.1:${proxyPort}`,
+        override: '<local>',
+      }),
+      directFetch: async () => {
+        throw new Error('不应绕过代理走直连');
+      },
+    });
+
+    await assert.rejects(
+      () => pFetchHttps('https://nonexistent.invalid.test/v1/chat/completions', {
+        method: 'POST',
+        body: '{}',
+      }),
+      (err) => err?.code !== 'ENOTFOUND',
+    );
+    assert.equal(receivedClientHello, true, '必须向代理隧道写入 TLS ClientHello，而非绕过代理直接发起直连');
+  } finally {
+    for (const s of tunnelSockets) {
+      try { s.destroy(); } catch {}
+    }
+    await closeServer(connectProxy);
+  }
+});
