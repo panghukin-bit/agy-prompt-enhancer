@@ -500,3 +500,55 @@ test('createVersionChecker 检测新版本、处理 404 与 12 小时缓存机�
   assert.equal(r4.ok, true);
   assert.equal(r4.hasUpdate, false);
 });
+
+test('createVersionChecker 在 Worker 不可用或遇 403 时自动降级网页 302 重定向，并在超时时返回中文提示', async () => {
+  // 1. Worker 返回 502/404(not_found) 时自动降级到 GitHub 网页 302 重定向，绕过 403 API 限流
+  const calledUrls = [];
+  const fallbackChecker = createVersionChecker({
+    currentVersion: '1.2.3',
+    workerVersionUrl: 'https://worker.example.test/version',
+    latestPageUrl: 'https://github.com/panghukin-bit/agy-prompt-enhancer/releases/latest',
+    releasesApiUrl: 'https://api.github.com/repos/panghukin-bit/agy-prompt-enhancer/releases/latest',
+    fetchImpl: async (url, init) => {
+      calledUrls.push({ url: String(url), redirect: init?.redirect });
+      if (String(url).includes('worker.example.test')) {
+        return new Response(JSON.stringify({ error: { code: 'not_found' } }), { status: 404 });
+      }
+      if (String(url).includes('github.com/panghukin-bit')) {
+        return new Response('', {
+          status: 302,
+          headers: {
+            Location: 'https://github.com/panghukin-bit/agy-prompt-enhancer/releases/tag/v1.2.4',
+          },
+        });
+      }
+      return new Response('', { status: 403 });
+    },
+  });
+
+  const resFallback = await fallbackChecker.check({ force: true });
+  assert.equal(resFallback.ok, true);
+  assert.equal(resFallback.hasUpdate, true);
+  assert.equal(resFallback.latestVersion, '1.2.4');
+  assert.equal(calledUrls.length, 2);
+  assert.equal(calledUrls[1].redirect, 'manual');
+
+  // 2. 所有通道超时时返回可读中文超时提示，而非裸 Aborted
+  const timeoutChecker = createVersionChecker({
+    currentVersion: '1.2.3',
+    timeoutMs: 40,
+    workerVersionUrl: 'https://worker.example.test/version',
+    latestPageUrl: '',
+    releasesApiUrl: '',
+    fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => {
+        reject(new DOMException('Aborted', 'AbortError'));
+      }, { once: true });
+    }),
+  });
+
+  const resTimeout = await timeoutChecker.check({ force: true });
+  assert.equal(resTimeout.ok, false);
+  assert.match(resTimeout.error, /检查更新超时/);
+  assert.doesNotMatch(resTimeout.error, /^Aborted$/);
+});

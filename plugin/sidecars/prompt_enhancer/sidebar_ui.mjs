@@ -254,7 +254,7 @@ export function createSidebarHtml() {
     <div class="header-row">
       <div class="title-box">
         <h1>✨ 提示词增强</h1>
-        <span id="version-badge" class="ver-badge">v1.2.3</span>
+        <span id="version-badge" class="ver-badge">v1.2.4</span>
         <span id="cdp-badge" class="badge"><span class="dot"></span>检测中…</span>
       </div>
       <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">

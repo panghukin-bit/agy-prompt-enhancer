@@ -21,6 +21,8 @@ const DEFAULT_PUBLIC_DAILY_GLOBAL_LIMIT = 500;
 const DEFAULT_MAX_INPUT_CHARS = 3500;
 const DEFAULT_MAX_OUTPUT_TOKENS = 1000;
 const KV_TTL_SECONDS = 172800; // 保留 48 小时以覆盖跨时区日期边界
+const DEFAULT_RELEASE_REPO = 'panghukin-bit/agy-prompt-enhancer';
+const VERSION_CACHE_TTL_SECONDS = 600; // 10 分钟缓存，彻底避免触发 GitHub API 限流
 
 // 服务端写死的提示词增强规则（复刻 WorkBuddy 约束），彻底隔离普通聊天滥用
 const LOCKED_SYSTEM_PROMPT = `You are a Prompt Engineering Expert specializing in improving user prompts for a development code assistant.
@@ -32,7 +34,7 @@ Strict prohibitions:
 
 Hard constraints:
 1. Language consistency (HIGHEST PRIORITY): Output MUST match the exact language (or mixed style) of USER INPUT.
-2. Keep the enhanced prompt concise and within approximately 800 characters.
+2. Keep the enhanced prompt concise and within approximately 600 characters.
 3. Output ONLY the enhanced prompt text itself, without preambles, quotes, code fences, or explanations.`;
 
 const CORS_HEADERS = {
@@ -222,10 +224,113 @@ function extractLastUserText(body) {
 }
 
 /**
+ * 从 GitHub Releases 重定向链接中提取 tag 名称
+ */
+function extractTagFromRedirectUrl(locationUrl) {
+  const m = String(locationUrl || '').match(/\/releases\/tag\/([^/?#]+)/i);
+  if (!m) return '';
+  try {
+    return decodeURIComponent(m[1]).trim();
+  } catch {
+    return m[1].trim();
+  }
+}
+
+/**
+ * 查询仓库最新 Release（优先 GitHub API；遇 403/限流或失败时自动降级网页 302 重定向）
+ */
+async function fetchLatestReleaseInfo(repo, env, fetchImpl) {
+  const apiUrl = `https://api.github.com/repos/${repo}/releases/latest`;
+  const pageLatestUrl = `https://github.com/${repo}/releases/latest`;
+  const releasesListUrl = `https://github.com/${repo}/releases`;
+
+  const apiHeaders = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'agy-enhance-proxy-version-check',
+  };
+  const ghToken = String(env?.GITHUB_TOKEN || '').trim();
+  if (ghToken) {
+    apiHeaders.Authorization = `Bearer ${ghToken}`;
+  }
+
+  let apiErr = null;
+  try {
+    const apiRes = await fetchImpl(apiUrl, {
+      method: 'GET',
+      headers: apiHeaders,
+    });
+    if (apiRes.status === 404) {
+      return {
+        ok: true,
+        notFound: true,
+        tag_name: '',
+        version: '',
+        name: '',
+        body: '',
+        html_url: releasesListUrl,
+        published_at: '',
+        source: 'github_api',
+      };
+    }
+    if (apiRes.ok) {
+      const data = await apiRes.json();
+      const tagName = String(data?.tag_name || '').trim();
+      const rawBody = String(data?.body || '').trim();
+      return {
+        ok: true,
+        notFound: false,
+        tag_name: tagName,
+        version: tagName.replace(/^v/i, ''),
+        name: String(data?.name || tagName),
+        body: rawBody.length > 600 ? `${rawBody.slice(0, 600)}…` : rawBody,
+        html_url: String(data?.html_url || releasesListUrl),
+        published_at: String(data?.published_at || ''),
+        source: 'github_api',
+      };
+    }
+    apiErr = new Error(`GitHub API HTTP ${apiRes.status}`);
+  } catch (err) {
+    apiErr = err;
+  }
+
+  // 降级方案：通过普通网页 302 重定向获取 tag（不消耗 GitHub API 匿名额度）
+  try {
+    const redirectRes = await fetchImpl(pageLatestUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        'User-Agent': 'agy-enhance-proxy-version-check',
+      },
+    });
+    const loc = redirectRes.headers.get('location') || redirectRes.url || '';
+    const tagName = extractTagFromRedirectUrl(loc);
+    if (tagName) {
+      return {
+        ok: true,
+        notFound: false,
+        tag_name: tagName,
+        version: tagName.replace(/^v/i, ''),
+        name: tagName,
+        body: '',
+        html_url: `${releasesListUrl}/tag/${encodeURIComponent(tagName)}`,
+        published_at: '',
+        source: 'github_redirect',
+      };
+    }
+  } catch (redirectErr) {
+    throw apiErr || redirectErr;
+  }
+
+  throw apiErr || new Error('无法解析最新版本信息');
+}
+
+/**
  * 创建 Worker 请求处理器（支持注入 fetchImpl 以便单元测试）
  * @param {typeof fetch} [fetchImpl=fetch]
  */
 export function createWorkerHandler(fetchImpl = fetch) {
+  let memoryVersionCache = { key: '', expiresAt: 0, data: null };
+
   return async function handleRequest(request, env = {}) {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
@@ -240,6 +345,49 @@ export function createWorkerHandler(fetchImpl = fetch) {
         service: 'agy-enhance-proxy',
         upstream: 'deepseek',
       });
+    }
+
+    if (request.method === 'GET' && (pathname === '/version' || pathname === '/v1/version')) {
+      const repo = String(env.RELEASE_REPO || DEFAULT_RELEASE_REPO).trim();
+      const cacheKey = `cache:version:${repo}`;
+      const now = Date.now();
+
+      if (memoryVersionCache.key === cacheKey && memoryVersionCache.data && now < memoryVersionCache.expiresAt) {
+        return jsonResponse(memoryVersionCache.data, 200, { 'Cache-Control': 'public, max-age=300' });
+      }
+
+      const kv = env.RATE_LIMIT_KV;
+      if (kv && typeof kv.get === 'function') {
+        try {
+          const cachedRaw = await kv.get(cacheKey);
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            memoryVersionCache = {
+              key: cacheKey,
+              expiresAt: now + VERSION_CACHE_TTL_SECONDS * 1000,
+              data: parsed,
+            };
+            return jsonResponse(parsed, 200, { 'Cache-Control': 'public, max-age=300' });
+          }
+        } catch {}
+      }
+
+      try {
+        const latest = await fetchLatestReleaseInfo(repo, env, fetchImpl);
+        memoryVersionCache = {
+          key: cacheKey,
+          expiresAt: now + VERSION_CACHE_TTL_SECONDS * 1000,
+          data: latest,
+        };
+        if (kv && typeof kv.put === 'function') {
+          try {
+            await kv.put(cacheKey, JSON.stringify(latest), { expirationTtl: VERSION_CACHE_TTL_SECONDS });
+          } catch {}
+        }
+        return jsonResponse(latest, 200, { 'Cache-Control': 'public, max-age=300' });
+      } catch {
+        return errorResponse('获取最新版本信息失败', 502, 'version_fetch_failed');
+      }
     }
 
     if (request.method !== 'POST') {

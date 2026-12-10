@@ -208,3 +208,74 @@ test('Worker 公共体验码执行单 IP 与全站双限流，且不影响私人
   const closedRes = await handler(makeRequest('/v1/chat/completions', { token: 'agy-public-trial-v1', ip: '3.3.3.3', body: { messages: [{ role: 'user', content: '7' }] } }), closedEnv);
   assert.equal(closedRes.status, 401);
 });
+
+test('Worker GET /version 正常返回最新版本并命中 KV/内存缓存（不泄露密钥）', async () => {
+  const kv = createMockKv();
+  let upstreamCalls = 0;
+  const handler = createWorkerHandler(async (url) => {
+    upstreamCalls++;
+    assert.match(String(url), /api\.github\.com\/repos\/panghukin-bit\/agy-prompt-enhancer\/releases\/latest$/);
+    return new Response(JSON.stringify({
+      tag_name: 'v1.2.4',
+      name: 'v1.2.4',
+      body: '- 修复检查更新 403 限流问题',
+      html_url: 'https://github.com/panghukin-bit/agy-prompt-enhancer/releases/tag/v1.2.4',
+      published_at: '2026-12-10T08:00:00Z',
+    }), { status: 200 });
+  });
+
+  const env = {
+    DEEPSEEK_API_KEY: 'sk-secret-must-never-leak',
+    RATE_LIMIT_KV: kv,
+  };
+
+  // 第 1 次请求回源 GitHub 并写缓存
+  const r1 = await handler(makeRequest('/version', { method: 'GET' }), env);
+  assert.equal(r1.status, 200);
+  const d1 = await r1.json();
+  assert.equal(d1.ok, true);
+  assert.equal(d1.tag_name, 'v1.2.4');
+  assert.equal(d1.source, 'github_api');
+  assert.doesNotMatch(JSON.stringify(d1), /sk-secret-must-never-leak/);
+  assert.equal(upstreamCalls, 1);
+
+  // 第 2 次请求直接命中内存缓存
+  const r2 = await handler(makeRequest('/version', { method: 'GET' }), env);
+  assert.equal(r2.status, 200);
+  assert.equal(upstreamCalls, 1);
+
+  // 新建 Handler 实例（模拟新边缘节点无内存缓存），验证从 KV 缓存命中不回源 GitHub
+  const handler2 = createWorkerHandler(async () => {
+    throw new Error('命中 KV 缓存时不应再回源 GitHub');
+  });
+  const r3 = await handler2(makeRequest('/v1/version', { method: 'GET' }), env);
+  assert.equal(r3.status, 200);
+  const d3 = await r3.json();
+  assert.equal(d3.tag_name, 'v1.2.4');
+});
+
+test('Worker GET /version 遇到 GitHub API 403 限流时自动降级为网页 302 重定向解析版本号', async () => {
+  const seenUrls = [];
+  const handler = createWorkerHandler(async (url, init) => {
+    seenUrls.push({ url: String(url), redirect: init?.redirect });
+    if (String(url).includes('api.github.com')) {
+      return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403 });
+    }
+    return new Response('', {
+      status: 302,
+      headers: {
+        Location: 'https://github.com/panghukin-bit/agy-prompt-enhancer/releases/tag/v1.2.4',
+      },
+    });
+  });
+
+  const res = await handler(makeRequest('/version', { method: 'GET' }), {});
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.tag_name, 'v1.2.4');
+  assert.equal(data.version, '1.2.4');
+  assert.equal(data.source, 'github_redirect');
+  assert.equal(seenUrls.length, 2);
+  assert.equal(seenUrls[1].redirect, 'manual');
+});
