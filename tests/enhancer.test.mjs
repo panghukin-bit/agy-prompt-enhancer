@@ -60,6 +60,19 @@ test('settingsStore 默认使用免配置公共体验通道，支持切换服务
     assert.equal(init.baseUrl, PUBLIC_CLOUD_ENDPOINT);
     assert.equal(init.model, PUBLIC_CLOUD_MODEL);
     assert.equal(init.enabled, true);
+    assert.equal(init.maxChars, 600);
+    assert.equal(init.timeoutMs, 60000);
+    assert.equal(init.temperature, 0.3);
+
+    // 尝试修改固定参数时应被强制固定为 600 / 60000 / 0.3
+    const fixedCheck = store.update({
+      maxChars: 400,
+      timeoutMs: 15000,
+      temperature: 0.9,
+    });
+    assert.equal(fixedCheck.maxChars, 600);
+    assert.equal(fixedCheck.timeoutMs, 60000);
+    assert.equal(fixedCheck.temperature, 0.3);
 
     store.update({
       provider: 'openai',
@@ -127,6 +140,10 @@ test('enhancePromptText 支持默认免费体验通道（免手填 Key）并发�
   assert.equal(resPublic.text, '请设计一个现代简洁的登录页面。');
   assert.equal(captured.url, `${PUBLIC_CLOUD_ENDPOINT}/chat/completions`);
   assert.equal(captured.init.headers.Authorization, `Bearer ${PUBLIC_CLOUD_TOKEN}`);
+  const parsedBody = JSON.parse(captured.init.body);
+  assert.equal(parsedBody.temperature, 0.3);
+  assert.match(parsedBody.messages[0].content, /600 characters/);
+  assert.match(parsedBody.messages[1].content, /600 characters/);
 });
 
 test('enhancePromptText 支持 OpenAI / Gemini / Ollama 请求适配与清洗', async () => {

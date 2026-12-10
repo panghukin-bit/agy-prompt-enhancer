@@ -139,14 +139,8 @@ export function createSidebarHtml() {
     justify-content: space-between;
     align-items: center;
   }
-  .row-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
   input[type="text"],
   input[type="password"],
-  input[type="number"],
   select {
     width: 100%;
     padding: 7px 10px;
@@ -260,7 +254,7 @@ export function createSidebarHtml() {
     <div class="header-row">
       <div class="title-box">
         <h1>✨ 提示词增强</h1>
-        <span id="version-badge" class="ver-badge">v1.2.2</span>
+        <span id="version-badge" class="ver-badge">v1.2.3</span>
         <span id="cdp-badge" class="badge"><span class="dot"></span>检测中…</span>
       </div>
       <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -318,26 +312,9 @@ export function createSidebarHtml() {
       </div>
     </div>
 
-    <div class="row-2">
-      <div class="field" id="model-field">
-        <label for="model">模型名称</label>
-        <input id="model" type="text" placeholder="gpt-4o-mini" />
-      </div>
-      <div class="field">
-        <label for="maxChars">增强字数上限（约字符）</label>
-        <input id="maxChars" type="number" min="100" max="4000" step="50" />
-      </div>
-    </div>
-
-    <div class="row-2">
-      <div class="field">
-        <label for="timeoutSec">请求超时（秒）</label>
-        <input id="timeoutSec" type="number" min="5" max="300" step="5" />
-      </div>
-      <div class="field">
-        <label for="temperature">随机度（Temperature）</label>
-        <input id="temperature" type="number" min="0" max="1.5" step="0.1" />
-      </div>
+    <div class="field" id="model-field">
+      <label for="model">模型名称</label>
+      <input id="model" type="text" placeholder="gpt-4o-mini" />
     </div>
 
     <div class="switch-line">
@@ -399,9 +376,6 @@ export function createSidebarHtml() {
     toggleKeyVis: document.getElementById('toggle-key-vis'),
     modelField: document.getElementById('model-field'),
     model: document.getElementById('model'),
-    maxChars: document.getElementById('maxChars'),
-    timeoutSec: document.getElementById('timeoutSec'),
-    temperature: document.getElementById('temperature'),
     shortcutEnabled: document.getElementById('shortcutEnabled'),
     testBtn: document.getElementById('test-btn'),
     saveBtn: document.getElementById('save-btn'),
@@ -501,9 +475,6 @@ export function createSidebarHtml() {
       provider,
       baseUrl: els.baseUrl.value.trim(),
       model: els.model.value.trim(),
-      maxChars: Number(els.maxChars.value || 800),
-      timeoutMs: Math.round(Number(els.timeoutSec.value || 60) * 1000),
-      temperature: Number(els.temperature.value || 0.3),
       shortcutEnabled: els.shortcutEnabled.checked,
     };
     if (keyDirty || els.apiKey.value.trim()) {
@@ -520,9 +491,6 @@ export function createSidebarHtml() {
     renderCdpStatus(data.cdp);
     els.enabledToggle.checked = Boolean(data.settings.enabled);
     els.shortcutEnabled.checked = Boolean(data.settings.shortcutEnabled);
-    els.maxChars.value = data.settings.maxChars;
-    els.timeoutSec.value = Math.round((data.settings.timeoutMs || 60000) / 1000);
-    els.temperature.value = data.settings.temperature;
 
     if (els.provider.options.length === 0) {
       for (const [id, p] of Object.entries(data.presets)) {

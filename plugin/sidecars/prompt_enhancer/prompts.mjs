@@ -10,16 +10,16 @@
  */
 export function normalizeMaxChars(maxChars) {
   const num = Number(maxChars);
-  if (!Number.isFinite(num) || num < 100) return 800;
+  if (!Number.isFinite(num) || num < 100) return 600;
   return Math.min(Math.round(num), 4000);
 }
 
 /**
  * 构造系统提示词（对应 WorkBuddy 常量 Ur）
- * @param {number} [maxChars=800]
+ * @param {number} [maxChars=600]
  * @returns {string}
  */
-export function buildSystemPrompt(maxChars = 800) {
+export function buildSystemPrompt(maxChars = 600) {
   const limit = normalizeMaxChars(maxChars);
   return `You are a Prompt Engineering Expert specializing in improving user prompts for a development code assistant.
 
@@ -51,17 +51,17 @@ Hard constraints:
 }
 
 /**
- * 默认系统提示词（800 字符上限）
+ * 默认系统提示词（600 字符上限）
  */
-export const DEFAULT_SYSTEM_PROMPT = buildSystemPrompt(800);
+export const DEFAULT_SYSTEM_PROMPT = buildSystemPrompt(600);
 
 /**
  * 渲染用户提示词（对应 WorkBuddy 模板 Wr）
  * @param {string} input 用户原始输入
- * @param {number} [maxChars=800]
+ * @param {number} [maxChars=600]
  * @returns {string}
  */
-export function renderUserPrompt(input, maxChars = 800) {
+export function renderUserPrompt(input, maxChars = 600) {
   const limit = normalizeMaxChars(maxChars);
   const safeInput = String(input ?? '').trim();
   return `You are a prompt enhancement assistant. Improve the user prompt while preserving its intent and language.

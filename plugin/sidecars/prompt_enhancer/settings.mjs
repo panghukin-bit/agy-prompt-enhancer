@@ -60,6 +60,10 @@ export const QUICK_TEMPLATES = [
   { id: 'ollama', label: 'Ollama 本地', provider: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'qwen2.5:7b' },
 ];
 
+export const FIXED_MAX_CHARS = 600;
+export const FIXED_TIMEOUT_MS = 60000;
+export const FIXED_TEMPERATURE = 0.3;
+
 /**
  * 默认设置（默认启用内置免费体验通道，安装即可用）
  */
@@ -69,9 +73,9 @@ export const DEFAULT_SETTINGS = {
   baseUrl: PUBLIC_CLOUD_ENDPOINT,
   apiKey: '',
   model: PUBLIC_CLOUD_MODEL,
-  maxChars: 800,
-  timeoutMs: 60000,
-  temperature: 0.3,
+  maxChars: FIXED_MAX_CHARS,
+  timeoutMs: FIXED_TIMEOUT_MS,
+  temperature: FIXED_TEMPERATURE,
   shortcutEnabled: true,
   customSystemPrompt: '',
   providerProfiles: {
@@ -112,12 +116,6 @@ export function resolveDefaultDataDir() {
     return process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR.trim();
   }
   return join(homedir(), '.gemini', 'antigravity', 'sidecar_data', 'agy-prompt-enhancer', 'prompt_enhancer', 'data');
-}
-
-function clampNumber(val, min, max, fallback) {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.min(max, Math.max(min, num));
 }
 
 function normalizeProvider(provider) {
@@ -194,9 +192,9 @@ function normalizeSettings(raw) {
     baseUrl,
     apiKey,
     model,
-    maxChars: Math.round(clampNumber(src.maxChars, 100, 4000, DEFAULT_SETTINGS.maxChars)),
-    timeoutMs: Math.round(clampNumber(src.timeoutMs, 5000, 300000, DEFAULT_SETTINGS.timeoutMs)),
-    temperature: Number(clampNumber(src.temperature, 0, 1.5, DEFAULT_SETTINGS.temperature).toFixed(2)),
+    maxChars: FIXED_MAX_CHARS,
+    timeoutMs: FIXED_TIMEOUT_MS,
+    temperature: FIXED_TEMPERATURE,
     shortcutEnabled: typeof src.shortcutEnabled === 'boolean' ? src.shortcutEnabled : DEFAULT_SETTINGS.shortcutEnabled,
     customSystemPrompt: typeof src.customSystemPrompt === 'string' ? src.customSystemPrompt : '',
     providerProfiles: profiles,

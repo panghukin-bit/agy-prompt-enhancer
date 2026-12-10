@@ -5,7 +5,15 @@
 
 import { buildSystemPrompt, renderUserPrompt, stripWrappingQuotes } from './prompts.mjs';
 import { proxyFetch } from './proxy_fetch.mjs';
-import { PROVIDER_PRESETS, PUBLIC_CLOUD_ENDPOINT, PUBLIC_CLOUD_MODEL, PUBLIC_CLOUD_TOKEN } from './settings.mjs';
+import {
+  FIXED_MAX_CHARS,
+  FIXED_TEMPERATURE,
+  FIXED_TIMEOUT_MS,
+  PROVIDER_PRESETS,
+  PUBLIC_CLOUD_ENDPOINT,
+  PUBLIC_CLOUD_MODEL,
+  PUBLIC_CLOUD_TOKEN,
+} from './settings.mjs';
 
 export const AGENT_NAME = 'enhance-prompt';
 export const LOG_SCOPE = 'enhancePrompt';
@@ -123,8 +131,8 @@ async function callCompletion({ systemPrompt, userPrompt, config, signal, fetchI
   const effectiveBase = provider === 'public_cloud' ? PUBLIC_CLOUD_ENDPOINT : config.baseUrl;
   const effectiveKey = provider === 'public_cloud' ? PUBLIC_CLOUD_TOKEN : String(config.apiKey || '').trim();
   const url = normalizeEndpointUrl(provider, effectiveBase, effectiveModel);
-  const timeoutMs = Number(timeoutOverrideMs || config.timeoutMs || 60000);
-  const temperature = Number.isFinite(Number(config.temperature)) ? Number(config.temperature) : 0.3;
+  const timeoutMs = Number(timeoutOverrideMs || FIXED_TIMEOUT_MS);
+  const temperature = FIXED_TEMPERATURE;
 
   const headers = {
     'Content-Type': 'application/json',
@@ -263,7 +271,7 @@ export async function enhancePromptText({ text, config, signal, fetchImpl = prox
     return { ...check, durationMs: Date.now() - startedAt };
   }
 
-  const maxChars = config?.maxChars || 800;
+  const maxChars = FIXED_MAX_CHARS;
   const customSys = String(config?.customSystemPrompt ?? '').trim();
   const systemPrompt = customSys || buildSystemPrompt(maxChars);
   const userPrompt = renderUserPrompt(cleanInput, maxChars);
@@ -307,7 +315,7 @@ export async function testConnection({ config, signal, fetchImpl = proxyFetch })
     config,
     signal,
     fetchImpl,
-    timeoutOverrideMs: Math.min(Number(config?.timeoutMs || 60000), 20000),
+    timeoutOverrideMs: Math.min(FIXED_TIMEOUT_MS, 20000),
   });
 
   const durationMs = Date.now() - startedAt;
